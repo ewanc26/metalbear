@@ -26,6 +26,8 @@ MetalBear is an AT Protocol Personal Data Server written in C23 and built on [Wo
   audience, method, protected-method, and expiration validation
 - authenticated `com.atproto.repo` record creation, update, deletion, batch
   writes, and CAR import
+- experimental personal [Spaces](docs/spaces.md): private records for the
+  account itself, with main-password sessions only
 - public record reads, collection listing, repo description, and latest commit
 - full or revision-filtered CAR repository export and CID-selected block export
 - public repository status, multi-account repository enumeration, and
