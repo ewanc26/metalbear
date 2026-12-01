@@ -65,5 +65,6 @@ The same key is available as `appview.proxy_destinations` in YAML and as
 
 Calls under `com.atproto.space.`, `com.atproto.memberspace.`,
 `com.atproto.managedspace.` and `com.atproto.personalspace.` carry private
-data. MetalBear does not serve them yet and answers
-`501 MethodNotImplemented` itself, with or without an `atproto-proxy` header.
+data. MetalBear serves some of them ([spaces.md](spaces.md)) and answers
+`501 MethodNotImplemented` itself for the rest, with or without an
+`atproto-proxy` header.

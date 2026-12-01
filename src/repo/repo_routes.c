@@ -1,3 +1,4 @@
+#include "record_checks.h"
 #include "repo_store_internal.h"
 #include "../server_internal.h"
 
@@ -308,11 +309,11 @@ static const char *find_legacy_blob_ref(const cJSON *node) {
     return NULL;
 }
 
-static int check_record(const metalbear_pds_repo_bundle *b, const cJSON *body,
-                        const char *collection, const char *record_json,
-                        wf_xrpc_response *resp,
-                        metalbear_validation_status *out_status,
-                        bool *out_report) {
+int metalbear_check_record(const wf_lexicon_registry *lexicons,
+                           const cJSON *body, const char *collection,
+                           const char *record_json, wf_xrpc_response *resp,
+                           metalbear_validation_status *out_status,
+                           bool *out_report) {
     const cJSON *validate =
         body ? cJSON_GetObjectItemCaseSensitive(body, "validate") : NULL;
     bool explicit_off = cJSON_IsFalse(validate) ||
@@ -363,9 +364,8 @@ static int check_record(const metalbear_pds_repo_bundle *b, const cJSON *body,
      * class converted to InvalidRequestError(err.message). `InvalidRecord` is
      * not a name the lexicons define, so emitting it would diverge. */
     char *message = NULL;
-    wf_status st =
-        metalbear_validate_record(b->lexicons, collection, record_json,
-                                  explicit_on, out_status, &message);
+    wf_status st = metalbear_validate_record(lexicons, collection, record_json,
+                                             explicit_on, out_status, &message);
     if (st == WF_ERR_NOT_FOUND) {
         char detail[512];
         snprintf(detail, sizeof(detail), "Unknown lexicon type: %s",
@@ -390,16 +390,15 @@ static int check_record(const metalbear_pds_repo_bundle *b, const cJSON *body,
  * repo/prepare.ts -- a slur check is not a syntax rule, so it stays a
  * separate condition rather than folding into wf_syntax_record_key_is_valid).
  * Returns 1 when the key is absent (the PDS mints one) or passes both. */
-static int check_rkey(const cJSON *rkey, wf_xrpc_response *resp) {
-    if (!cJSON_IsString(rkey) || !rkey->valuestring[0]) return 1;
-    if (!wf_syntax_record_key_is_valid(rkey->valuestring)) {
+int metalbear_check_rkey(const char *rkey, wf_xrpc_response *resp) {
+    if (!rkey || !rkey[0]) return 1;
+    if (!wf_syntax_record_key_is_valid(rkey)) {
         char detail[320];
-        snprintf(detail, sizeof(detail), "Invalid record key: %s",
-                 rkey->valuestring);
+        snprintf(detail, sizeof(detail), "Invalid record key: %s", rkey);
         wf_xrpc_response_set_error(resp, 400, "InvalidRequest", detail);
         return 0;
     }
-    if (metalbear_has_explicit_slur(rkey->valuestring)) {
+    if (metalbear_has_explicit_slur(rkey)) {
         wf_xrpc_response_set_error(resp, 400, "InvalidRequest",
                                    "Unacceptable slur in record key");
         return 0;
@@ -413,7 +412,8 @@ static int check_rkey(const cJSON *rkey, wf_xrpc_response *resp) {
  * already-parsed body, so this checks the raw length the server captured. */
 #define METALBEAR_REPO_WRITE_JSON_LIMIT 1000000
 
-static int check_body_size(const wf_xrpc_request *req, wf_xrpc_response *resp) {
+int metalbear_check_record_body_size(const wf_xrpc_request *req,
+                                     wf_xrpc_response *resp) {
     if (req->body_len <= METALBEAR_REPO_WRITE_JSON_LIMIT) return 1;
     wf_xrpc_response_set_error(resp, 413, "PayloadTooLarge",
                                "request entity too large");
@@ -463,7 +463,7 @@ static wf_status h_create_record(void *ctx, const wf_xrpc_request *req,
     metalbear_repo_store *s = resolve_repo_and_blobs(
         (metalbear_pds_repo_bundle *)ctx, req, resp, &blobs);
     if (!s) return WF_OK;
-    if (!check_body_size(req, resp)) return WF_OK;
+    if (!metalbear_check_record_body_size(req, resp)) return WF_OK;
     cJSON *body = req->params;
     if (!body || !cJSON_IsObject(body)) {
         wf_xrpc_response_set_error(resp, 400, "InvalidRequest",
@@ -484,10 +484,11 @@ static wf_status h_create_record(void *ctx, const wf_xrpc_request *req,
 
     metalbear_validation_status vstatus;
     bool report_status = false;
-    if (!check_rkey(rkey, resp) ||
-        !check_record((metalbear_pds_repo_bundle *)ctx, body,
-                      collection->valuestring, rec_json, resp, &vstatus,
-                      &report_status)) {
+    if (!metalbear_check_rkey(cJSON_IsString(rkey) ? rkey->valuestring : NULL,
+                              resp) ||
+        !metalbear_check_record(((metalbear_pds_repo_bundle *)ctx)->lexicons,
+                                body, collection->valuestring, rec_json, resp,
+                                &vstatus, &report_status)) {
         free(rec_json);
         return WF_OK;
     }
@@ -531,7 +532,7 @@ static wf_status h_put_record(void *ctx, const wf_xrpc_request *req,
     metalbear_repo_store *s = resolve_repo_and_blobs(
         (metalbear_pds_repo_bundle *)ctx, req, resp, &blobs);
     if (!s) return WF_OK;
-    if (!check_body_size(req, resp)) return WF_OK;
+    if (!metalbear_check_record_body_size(req, resp)) return WF_OK;
     cJSON *body = req->params;
     if (!body || !cJSON_IsObject(body)) {
         wf_xrpc_response_set_error(resp, 400, "InvalidRequest",
@@ -559,10 +560,11 @@ static wf_status h_put_record(void *ctx, const wf_xrpc_request *req,
 
     metalbear_validation_status vstatus;
     bool report_status = false;
-    if (!check_rkey(rkey, resp) ||
-        !check_record((metalbear_pds_repo_bundle *)ctx, body,
-                      collection->valuestring, rec_json, resp, &vstatus,
-                      &report_status)) {
+    if (!metalbear_check_rkey(cJSON_IsString(rkey) ? rkey->valuestring : NULL,
+                              resp) ||
+        !metalbear_check_record(((metalbear_pds_repo_bundle *)ctx)->lexicons,
+                                body, collection->valuestring, rec_json, resp,
+                                &vstatus, &report_status)) {
         free(rec_json);
         return WF_OK;
     }
@@ -745,7 +747,7 @@ static wf_status h_apply_writes(void *ctx, const wf_xrpc_request *req,
     metalbear_repo_store *s = resolve_repo_and_blobs(
         (metalbear_pds_repo_bundle *)ctx, req, resp, &blobs);
     if (!s) return WF_OK;
-    if (!check_body_size(req, resp)) return WF_OK;
+    if (!metalbear_check_record_body_size(req, resp)) return WF_OK;
     cJSON *body = req->params;
     if (!body || !cJSON_IsObject(body)) {
         wf_xrpc_response_set_error(resp, 400, "InvalidRequest",
@@ -793,7 +795,8 @@ static wf_status h_apply_writes(void *ctx, const wf_xrpc_request *req,
         const cJSON *coll = cJSON_GetObjectItemCaseSensitive(w, "collection");
         const cJSON *val = cJSON_GetObjectItemCaseSensitive(w, "value");
         const cJSON *rk = cJSON_GetObjectItemCaseSensitive(w, "rkey");
-        if (!check_rkey(rk, resp)) {
+        if (!metalbear_check_rkey(cJSON_IsString(rk) ? rk->valuestring : NULL,
+                                  resp)) {
             free(statuses);
             free_owned_strings(old_values, (size_t)write_count);
             return WF_OK;
@@ -825,9 +828,9 @@ static wf_status h_apply_writes(void *ctx, const wf_xrpc_request *req,
                 return WF_ERR_ALLOC;
             }
             bool report_one = true;
-            int ok = check_record((metalbear_pds_repo_bundle *)ctx, body,
-                                  coll->valuestring, rec_json, resp,
-                                  &statuses[idx], &report_one);
+            int ok = metalbear_check_record(
+                ((metalbear_pds_repo_bundle *)ctx)->lexicons, body,
+                coll->valuestring, rec_json, resp, &statuses[idx], &report_one);
             free(rec_json);
             if (!ok) {
                 free(statuses);

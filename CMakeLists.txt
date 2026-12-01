@@ -110,6 +110,8 @@ option(METALBEAR_MODULE_VIDEO "Build video upload routes" ON)
 option(METALBEAR_MODULE_EMAIL "Build outbound email (SMTP) client and routes" ON)
 option(METALBEAR_MODULE_DNS "Build dynamic DNS handle-publishing providers" ON)
 option(METALBEAR_MODULE_WEBAUTHN "Build WebAuthn/passkey administration" ON)
+option(METALBEAR_MODULE_SPACES "Build AT Protocol Spaces routes (experimental)"
+       ON)
 option(METALBEAR_MODULE_UPDATE_WATCHER
        "Build the self-update watcher and non-essential ops endpoints" ON)
 
@@ -124,7 +126,7 @@ option(
   "Encrypt file-backed blob store payloads at rest with libsodium" OFF)
 
 if(METALBEAR_PROFILE STREQUAL "minimal")
-  foreach(_mb_mod APPVIEW VIDEO EMAIL DNS WEBAUTHN UPDATE_WATCHER)
+  foreach(_mb_mod APPVIEW VIDEO EMAIL DNS WEBAUTHN UPDATE_WATCHER SPACES)
     set(METALBEAR_MODULE_${_mb_mod} OFF CACHE BOOL "" FORCE)
   endforeach()
 endif()
@@ -144,6 +146,8 @@ set(WOLFRAM_BUILD_SERVER ON CACHE BOOL "" FORCE)
 set(WOLFRAM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(WOLFRAM_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WOLFRAM_BUILD_CPP OFF CACHE BOOL "" FORCE)
+# The Spaces module needs Wolfram's set hash and space URI code.
+set(WOLFRAM_BUILD_SPACES ${METALBEAR_MODULE_SPACES} CACHE BOOL "" FORCE)
 
 if(METALBEAR_WOLFRAM_SOURCE_DIR)
   if(NOT EXISTS "${METALBEAR_WOLFRAM_SOURCE_DIR}/CMakeLists.txt")
@@ -253,6 +257,10 @@ endif()
 if(METALBEAR_MODULE_EMAIL)
   list(APPEND METALBEAR_CORE_SOURCES src/email.cpp)
 endif()
+if(METALBEAR_MODULE_SPACES)
+  list(APPEND METALBEAR_CORE_SOURCES src/space/space_store.c
+       src/space/space_routes.c)
+endif()
 
 add_library(metalbear_core ${METALBEAR_CORE_SOURCES})
 target_include_directories(metalbear_core PUBLIC include
@@ -272,7 +280,7 @@ target_compile_definitions(
 # Propagate module enable/disable to the preprocessor so source files can
 # #ifdef-guard module-specific includes, route registrations, and struct
 # fields. PUBLIC so test targets inherit the same defines.
-foreach(_mb_mod APPVIEW VIDEO EMAIL DNS WEBAUTHN UPDATE_WATCHER)
+foreach(_mb_mod APPVIEW VIDEO EMAIL DNS WEBAUTHN UPDATE_WATCHER SPACES)
   if(METALBEAR_MODULE_${_mb_mod})
     target_compile_definitions(metalbear_core PUBLIC METALBEAR_MODULE_${_mb_mod})
   endif()
@@ -654,6 +662,15 @@ if(METALBEAR_BUILD_TESTS)
     target_include_directories(test_metalbear_proxy_refusal
                                PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}")
     add_test(NAME metalbear_proxy_refusal COMMAND test_metalbear_proxy_refusal)
+  endif()
+
+  if(METALBEAR_MODULE_SPACES)
+    add_executable(test_metalbear_spaces test/test_spaces.c)
+    target_link_libraries(test_metalbear_spaces
+                          PRIVATE metalbear_core SQLite::SQLite3)
+    target_include_directories(test_metalbear_spaces
+                               PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}")
+    add_test(NAME metalbear_spaces COMMAND test_metalbear_spaces)
   endif()
 
   if(METALBEAR_MODULE_APPVIEW)
