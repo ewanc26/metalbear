@@ -7,6 +7,8 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+## [0.65.1] - 2026-12-01
+
 ### Security
 
 - I stopped forwarding Spaces methods to the AppView. MetalBear passes on methods it does not implement, so a Spaces client writing a private record would have sent it, with a service token for the account, to the AppView. `com.atproto.space.*`, `memberspace.*`, `managedspace.*` and `personalspace.*` now answer 501. ([#311](https://github.com/ewanc26/metalbear/pull/311))
