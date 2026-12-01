@@ -280,11 +280,10 @@ static wf_status check_cap_locked(metalbear_space_store *s, const char *space,
                                                         : WF_OK;
 }
 
-wf_status
-metalbear_space_store_put_record(metalbear_space_store *s, const char *space,
-                                 const char *collection, const char *rkey,
-                                 const char *cid, const char *record_json,
-                                 bool create_only, uint64_t max_bytes) {
+wf_status metalbear_space_store_put_record(
+    metalbear_space_store *s, const char *space, const char *collection,
+    const char *rkey, const char *cid, const char *record_json, bool may_create,
+    bool may_update, uint64_t max_bytes) {
     if (!s || !space || !collection || !rkey || !cid || !record_json)
         return WF_ERR_INVALID_ARG;
     pthread_mutex_lock(&s->mutex);
@@ -293,8 +292,8 @@ metalbear_space_store_put_record(metalbear_space_store *s, const char *space,
     if (status != WF_OK) goto done;
     status = record_cid_locked(s, space, collection, rkey, &prev);
     if (status != WF_OK) goto done;
-    if (prev && create_only) {
-        status = WF_ERR_CONFLICT;
+    if (prev ? !may_update : !may_create) {
+        status = prev ? WF_ERR_CONFLICT : WF_ERR_PERMISSION;
         goto done;
     }
     /* Putting what is already there is not a new revision. */

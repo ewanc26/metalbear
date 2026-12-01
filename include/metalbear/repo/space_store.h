@@ -49,15 +49,16 @@ wf_status metalbear_space_store_list(metalbear_space_store *store,
                                      int limit, cJSON **out);
 
 /*
- * Write one record. With `create_only`, an existing record is
- * WF_ERR_CONFLICT. `max_bytes` caps the stored record bytes across all
- * spaces (0 = no cap); exceeding it is WF_ERR_RATE_LIMIT. WF_ERR_NOT_FOUND
- * when the space does not exist.
+ * Write one record. Replacing an existing record without `may_update` is
+ * WF_ERR_CONFLICT; creating one without `may_create` is WF_ERR_PERMISSION.
+ * `max_bytes` caps the stored record bytes across all spaces (0 = no cap);
+ * exceeding it is WF_ERR_RATE_LIMIT. WF_ERR_NOT_FOUND when the space does not
+ * exist.
  */
 wf_status metalbear_space_store_put_record(
     metalbear_space_store *store, const char *space, const char *collection,
-    const char *rkey, const char *cid, const char *record_json,
-    bool create_only, uint64_t max_bytes);
+    const char *rkey, const char *cid, const char *record_json, bool may_create,
+    bool may_update, uint64_t max_bytes);
 
 /* Deleting an absent record succeeds. WF_ERR_NOT_FOUND: no such space. */
 wf_status metalbear_space_store_delete_record(metalbear_space_store *store,

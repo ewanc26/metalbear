@@ -401,6 +401,11 @@ char *jwt_claim(const char *token, const char *name);
 /* Decode the `sub` claim from a JWT *without* verifying its signature. */
 char *jwt_subject(const char *token);
 
+/* True when the request is OAuth rather than a session. *out_scope is then the
+ * token's scope claim (caller frees; NULL if it cannot be read). Only for a
+ * request metalbear_authenticate has already admitted: it verifies nothing. */
+bool request_oauth_scope(const wf_xrpc_request *req, char **out_scope);
+
 /* The reference PDS's assertRepoAvailability, which every sync read runs
  * before touching the repository. A taken-down repository reports a
  * different error from a deactivated one. Returns false with the response

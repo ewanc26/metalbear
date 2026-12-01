@@ -49,6 +49,7 @@
 #include "metalbear/oauth/oauth.h"
 #include "metalbear/oauth/oauth_account_routes.h"
 #include "metalbear/oauth/oauth_scope.h"
+#include "metalbear/oauth/space_scope.h"
 #include "metalbear/moderation/report.h"
 #include "metalbear/oauth/oauth_routes.h"
 #include "metalbear/sequencer.h"
@@ -244,6 +245,14 @@ static bool is_dpop_request(const char *auth_header, const char *dpop_header) {
     if (!auth_header) return false;
     if (strncasecmp(auth_header, "DPoP ", 5) == 0) return true;
     return dpop_header && strncasecmp(auth_header, "Bearer ", 7) == 0;
+}
+
+bool request_oauth_scope(const wf_xrpc_request *req, char **out_scope) {
+    *out_scope = NULL;
+    if (!is_dpop_request(req->auth_header, req->dpop_header)) return false;
+    const char *token = strchr(req->auth_header, ' ');
+    if (token) *out_scope = jwt_claim(token + 1, "scope");
+    return true;
 }
 
 /*
@@ -471,18 +480,17 @@ static bool inactive_route_allowed(const char *nsid) {
  * or an "atproto" (full-access) OAuth grant, not to bypass scope checking
  * outright.
  */
-/* Spaces data is private. Only a full-access session token reaches it: the
- * OAuth scope model here has no space permissions yet, so a `repo:` grant for
- * public records must not stand in for one, and app passwords are refused as
- * the reference refuses them. */
+/* Spaces data is private. A session reaches it only with full access, never
+ * an app password. An OAuth grant reaches it only through a `space:`
+ * permission: `atproto`, `transition:*` and `repo:` grants for public records
+ * must not stand in for one. The handlers check the exact permission. */
 static bool space_route(const char *nsid) {
     return strncmp(nsid, "com.atproto.space.",
                    sizeof("com.atproto.space.") - 1) == 0;
 }
 
 static bool oauth_forbidden_route(const char *nsid) {
-    return space_route(nsid) ||
-           strcmp(nsid, "com.atproto.server.createAppPassword") == 0 ||
+    return strcmp(nsid, "com.atproto.server.createAppPassword") == 0 ||
            strcmp(nsid, "com.atproto.server.activateAccount") == 0 ||
            strcmp(nsid, "com.atproto.server.deactivateAccount") == 0 ||
            strcmp(nsid, "com.atproto.server.requestAccountDelete") == 0 ||
@@ -742,7 +750,17 @@ static wf_status authenticate_request(wf_xrpc_request *req, void *ctx) {
          * If the scope is NULL or empty, we treat it as full access for
          * backwards compatibility (older tokens may not carry a scope).
          */
-        if (oauth_scope_str && oauth_scope_str[0]) {
+        if (space_route(req->nsid)) {
+            /* Decided by `space:` permissions alone, so none of the
+             * public-data rules below apply. */
+            if (!mb_scope_has_space(oauth_scope_str)) {
+                LOG_WARN("authenticate: no space permission did=%s nsid=%s",
+                         sub, req->nsid);
+                free(oauth_scope_str);
+                free(sub);
+                return WF_ERR_PERMISSION;
+            }
+        } else if (oauth_scope_str && oauth_scope_str[0]) {
             mb_scope_set scope_set;
             if (mb_scope_set_parse(oauth_scope_str, &scope_set) == WF_OK) {
                 if (!mb_scope_set_is_full_access(&scope_set)) {

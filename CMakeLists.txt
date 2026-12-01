@@ -197,6 +197,7 @@ set(METALBEAR_CORE_SOURCES
   src/oauth/oauth_routes.c
   src/oauth/oauth_account_routes.c
   src/oauth/oauth_scope.c
+  src/oauth/space_scope.c
   src/oauth/oauth_credentials.c
   cpp/metalbear/key_rotation.cpp
   src/repo/repo_store.c
@@ -671,6 +672,10 @@ if(METALBEAR_BUILD_TESTS)
     target_include_directories(test_metalbear_spaces
                                PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}")
     add_test(NAME metalbear_spaces COMMAND test_metalbear_spaces)
+
+    add_executable(test_metalbear_space_scope test/test_space_scope.c)
+    target_link_libraries(test_metalbear_space_scope PRIVATE metalbear_core)
+    add_test(NAME metalbear_space_scope COMMAND test_metalbear_space_scope)
   endif()
 
   if(METALBEAR_MODULE_APPVIEW)
