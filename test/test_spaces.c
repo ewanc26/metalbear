@@ -422,14 +422,14 @@ int main(void) {
         free(limited);
     }
 
-    /* Nor does any OAuth grant, however broad. The same token writes a public
-     * record, so it is the space gate that refuses it. */
-    static const char *const scopes[] = {
+    /* An OAuth grant for public data reaches nothing here, however broad. The
+     * same token writes a public record, so the space gate refuses it. */
+    static const char *const public_only[] = {
         "atproto", "atproto transition:generic", "atproto repo:" COLL};
-    for (size_t i = 0; i < sizeof(scopes) / sizeof(scopes[0]); i++) {
+    for (size_t i = 0; i < sizeof(public_only) / sizeof(public_only[0]); i++) {
         wf_oauth_dpop_key *key = NULL;
         CHECK(wf_oauth_dpop_key_generate(&key) == WF_OK);
-        char *token = oauth_token(directory, key, alice_did, scopes[i]);
+        char *token = oauth_token(directory, key, alice_did, public_only[i]);
         CHECK(token != NULL);
         if (token) {
             CHECK(oauth_post(client, base, key, token,
@@ -444,7 +444,7 @@ int main(void) {
                      "{\"repo\":\"%s\",\"collection\":\"" COLL "\","
                      "\"record\":{\"$type\":\"" COLL "\"}}",
                      bob_did);
-            char *bobs = oauth_token(directory, key, bob_did, scopes[i]);
+            char *bobs = oauth_token(directory, key, bob_did, public_only[i]);
             CHECK(bobs &&
                   oauth_post(client, base, key, bobs,
                              "com.atproto.repo.createRecord", body) == 200);
@@ -455,6 +455,59 @@ int main(void) {
         free(token);
         wf_oauth_dpop_key_free(key);
     }
+
+    /* A `space:` permission reaches exactly what it names. */
+    wf_oauth_dpop_key *key = NULL;
+    CHECK(wf_oauth_dpop_key_generate(&key) == WF_OK);
+    char *creator =
+        oauth_token(directory, key, alice_did,
+                    "atproto space:" TYPE "?collection=" COLL "&action=create");
+    CHECK(creator != NULL);
+    char scoped[1024], elsewhere[1024];
+    snprintf(scoped, sizeof(scoped),
+             "{\"space\":\"%s\",\"repo\":\"%s\",\"collection\":\"" COLL "\","
+             "\"rkey\":\"o\",\"record\":{\"text\":\"oauth\"}}",
+             space, alice_did);
+    snprintf(elsewhere, sizeof(elsewhere),
+             "{\"space\":\"%s\",\"repo\":\"%s\",\"collection\":"
+             "\"com.example.other\",\"rkey\":\"o\",\"record\":{}}",
+             space, alice_did);
+    if (creator) {
+        const char *put = "com.atproto.space.putRecord";
+        /* put may create, but not then replace. */
+        CHECK(oauth_post(client, base, key, creator, put, scoped) == 200);
+        CHECK(oauth_post(client, base, key, creator, put, scoped) == 403);
+        CHECK(oauth_post(client, base, key, creator,
+                         "com.atproto.space.createRecord", elsewhere) == 403);
+        CHECK(oauth_post(client, base, key, creator,
+                         "com.atproto.space.deleteRecord", scoped) == 403);
+        CHECK(oauth_post(client, base, key, creator,
+                         "com.atproto.space.deleteSpace", write_body) == 403);
+        CHECK(oauth_post(client, base, key, creator,
+                         "com.atproto.space.createSpace", create_space) == 403);
+    }
+    char *manager = oauth_token(directory, key, alice_did,
+                                "atproto space:" TYPE "?manage=create");
+    snprintf(body, sizeof(body),
+             "{\"spaceType\":\"" TYPE "\",\"skey\":\"granted\","
+             "\"policy\":" POLICY "}");
+    CHECK(manager && oauth_post(client, base, key, manager,
+                                "com.atproto.space.createSpace", body) == 200);
+    snprintf(body, sizeof(body),
+             "{\"spaceType\":\"com.example.other\",\"policy\":" POLICY "}");
+    CHECK(manager && oauth_post(client, base, key, manager,
+                                "com.atproto.space.createSpace", body) == 403);
+    /* A grant from one account says nothing about another's data. */
+    char *foreign = oauth_token(directory, key, bob_did,
+                                "atproto space:" TYPE "?authority=*"
+                                "&collection=*");
+    CHECK(foreign &&
+          oauth_post(client, base, key, foreign,
+                     "com.atproto.space.createRecord", scoped) == 403);
+    free(creator);
+    free(manager);
+    free(foreign);
+    wf_oauth_dpop_key_free(key);
 
     /* Nothing shows in public: no event, no record, not in the export. */
     CHECK(count_events(directory) == events);

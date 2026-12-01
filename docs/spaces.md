@@ -18,11 +18,27 @@ Personal spaces: an account's own private data.
 
 ## Who can reach it
 
-Only the account itself, signed in with its main password. App passwords are
-refused. **OAuth is refused too**, so apps that sign in with OAuth cannot use
-spaces yet: MetalBear does not understand `space:` scopes, and a permission to
-write public records must not reach private ones. Another account is told the
-repo does not exist.
+Only the account itself. Another account is told the repo does not exist.
+
+- A **session** from the main password can do everything above. App passwords
+  are refused.
+- An **OAuth** app needs `space:` permissions, matched as the reference PDS
+  matches them. `atproto`, `transition:generic` and `repo:` grants give no
+  access to spaces.
+
+| Request | Permission it needs |
+| --- | --- |
+| `getSpace`, `listSpaces`, `getRecord`, `listRecords` | `read` or `read_self`. Listing without a type or `spaceDid` filter needs `*` for each |
+| `createRecord`, `putRecord`, `deleteRecord` | `create`, `update` or `delete` on the collection |
+| `createSpace`, `deleteSpace` | `manage=create`, `manage=delete` |
+
+For example, `space:com.example.notes?manage=create` lets an app create the
+account's own note spaces, read them, and write the collections the
+`com.example.notes` lexicon declares. MetalBear only knows the declarations in
+its lexicon directory and does not fetch published ones, so for other space
+types an app has to name its collections:
+`space:com.example.notes?collection=com.example.note`. Permission sets
+(`include:`) are not expanded.
 
 ## What is not there
 

@@ -22,6 +22,53 @@ function queryParams(query: string | undefined): URLSearchParams {
 	return new URLSearchParams(query ?? '');
 }
 
+const SPACE_ACTION_LABELS: Record<string, string> = {
+	read: 'read',
+	read_self: 'read your own',
+	create: 'create',
+	update: 'edit',
+	delete: 'delete'
+};
+
+function safeDecode(value: string): string {
+	try {
+		return decodeURIComponent(value);
+	} catch {
+		return value;
+	}
+}
+
+/* A `space:` permission grants access to private data, so every part that
+ * widens it (type, authority, key, collections, management) is spelled out. */
+function describeSpace(positional: string, query: string): string {
+	const params = queryParams(query);
+	const type = positional || params.get('spaceType') || '';
+	const kind = type === '*' ? 'any type' : `type ${type}`;
+	const authority = params.get('authority') ?? 'self';
+	const owner =
+		authority === 'self'
+			? 'your own private spaces'
+			: authority === '*'
+				? 'private spaces belonging to anyone'
+				: `private spaces belonging to ${authority}`;
+	const skey = params.get('skey') ?? '*';
+	const which = skey === '*' ? '' : ` with key ${skey}`;
+	const actions = params.getAll('action');
+	const labels = (actions.length ? actions : ['read', 'create', 'update', 'delete'])
+		.map((a) => SPACE_ACTION_LABELS[a] ?? a)
+		.join(', ');
+	const collections = params.getAll('collection');
+	const where = collections.includes('*')
+		? 'any collection'
+		: collections.length
+			? collections.join(', ')
+			: 'the collections its type declares';
+	let text = `In ${owner} of ${kind}${which}: ${labels} records (changes limited to ${where})`;
+	const manage = params.getAll('manage');
+	if (manage.length) text += `; also ${manage.join(', ')} the spaces themselves`;
+	return text;
+}
+
 /* Splits "type:positional?query" into its three parts. `positional` is ''
  * when the scope carries no positional segment (e.g. "atproto"). */
 function splitScope(token: string): { type: string; positional: string; query: string } {
@@ -40,6 +87,10 @@ function humanizeOne(token: string): string {
 	if (token === 'transition:chat.bsky') return 'Access your direct messages';
 
 	const { type, positional, query } = splitScope(token);
+
+	if (type === 'space') {
+		return describeSpace(safeDecode(positional), query);
+	}
 
 	if (type === 'repo') {
 		const params = queryParams(query);
@@ -126,7 +177,9 @@ export function humanizeScopes(scope: string): string[] {
 	const tokens = scopeTokens(scope);
 	if (tokens.length === 0) return [];
 	if (tokens.includes('atproto')) {
-		return ['Full read and write access to your account'];
+		/* Not implied by "atproto": list private-data grants beside it. */
+		const spaces = tokens.filter((t) => splitScope(t).type === 'space');
+		return ['Full read and write access to your account', ...spaces.map(humanizeOne)];
 	}
 	return tokens.map(humanizeOne);
 }

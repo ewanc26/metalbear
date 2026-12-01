@@ -12,6 +12,7 @@
 
 #include "metalbear/account/account.h"
 #include "metalbear/account/account_context.h"
+#include "metalbear/oauth/space_scope.h"
 #include "metalbear/repo/blob_store.h"
 #include "metalbear/repo/repo_store.h"
 #include "metalbear/repo/space_store.h"
@@ -69,6 +70,28 @@ static metalbear_account_context *caller(metalbear_server *server,
         return NULL;
     }
     return acct;
+}
+
+/* May this request do `op` on the space? A session may do anything; an OAuth
+ * token needs a matching permission. Sets no error. */
+static bool permitted(metalbear_server *server, const wf_xrpc_request *req,
+                      const char *type, const char *authority, const char *skey,
+                      mb_space_op op, const char *collection) {
+    char *scope = NULL;
+    if (!request_oauth_scope(req, &scope)) return true;
+    mb_space_request wanted = {.type = type,
+                               .authority = authority,
+                               .skey = skey,
+                               .op = op,
+                               .collection = collection};
+    bool allowed = mb_scope_allows_space(scope, req->authed_subject,
+                                         server->lexicons, &wanted);
+    free(scope);
+    return allowed;
+}
+
+static void denied(wf_xrpc_response *resp) {
+    fail(resp, 403, "Forbidden", "Missing required space permission");
 }
 
 /* The `space` parameter as a parsed space reference. */
@@ -130,6 +153,12 @@ static wf_status h_create_space(void *ctx, const wf_xrpc_request *req,
         invalid(resp, "invalid space key");
         return WF_OK;
     }
+    if (!permitted(server, req, type, acct->did, skey, MB_SPACE_MANAGE_CREATE,
+                   NULL)) {
+        denied(resp);
+        free(space);
+        return WF_OK;
+    }
     if (!charge_write(server, acct->did, 3, resp)) {
         free(space);
         return WF_OK;
@@ -152,14 +181,21 @@ static wf_status h_create_space(void *ctx, const wf_xrpc_request *req,
 
 /* getSpace and deleteSpace: the caller must be the authority of a space that
  * exists. Returns the space reference, or NULL with the error set. */
-static const char *own_space(metalbear_account_context *acct,
-                             const wf_xrpc_request *req,
-                             wf_xrpc_response *resp) {
+static const char *own_space(metalbear_server *server,
+                             metalbear_account_context *acct,
+                             const wf_xrpc_request *req, wf_xrpc_response *resp,
+                             mb_space_op op) {
     wf_space_uri ref = {0};
     const char *space = space_param(req, resp, &ref);
     if (!space) return NULL;
+    bool allowed =
+        permitted(server, req, ref.type, ref.authority, ref.skey, op, NULL);
     bool authority = is_authority(&ref, acct);
     wf_space_uri_free(&ref);
+    if (!allowed) {
+        denied(resp);
+        return NULL;
+    }
     if (!authority) {
         fail(resp, 400, "NotAuthorized", "Not the space authority");
         return NULL;
@@ -176,7 +212,7 @@ static wf_status h_get_space(void *ctx, const wf_xrpc_request *req,
                              wf_xrpc_response *resp) {
     metalbear_account_context *acct = caller(ctx, req, resp);
     if (!acct) return WF_OK;
-    const char *space = own_space(acct, req, resp);
+    const char *space = own_space(ctx, acct, req, resp, MB_SPACE_READ_SELF);
     if (!space) return WF_OK;
     cJSON *out = cJSON_CreateObject();
     cJSON_AddStringToObject(out, "space", space);
@@ -190,7 +226,8 @@ static wf_status h_delete_space(void *ctx, const wf_xrpc_request *req,
     metalbear_server *server = ctx;
     metalbear_account_context *acct = caller(server, req, resp);
     if (!acct) return WF_OK;
-    const char *space = own_space(acct, req, resp);
+    const char *space =
+        own_space(server, acct, req, resp, MB_SPACE_MANAGE_DELETE);
     if (!space || !charge_write(server, acct->did, 1, resp)) return WF_OK;
     if (metalbear_space_store_delete(acct->spaces, space) != WF_OK)
         return internal(resp);
@@ -224,10 +261,17 @@ static wf_status h_list_spaces(void *ctx, const wf_xrpc_request *req,
         return WF_OK;
     }
     const char *authority = text(req, "spaceDid");
+    const char *type = text(req, "spaceType");
+    /* An unfiltered listing needs a wildcard grant. */
+    if (!permitted(ctx, req, type ? type : "*", authority ? authority : "*",
+                   "*", MB_SPACE_READ_SELF, NULL)) {
+        denied(resp);
+        return WF_OK;
+    }
     cJSON *spaces = NULL;
     if (authority && strcmp(authority, acct->did) != 0) {
         spaces = cJSON_CreateArray();
-    } else if (metalbear_space_store_list(acct->spaces, text(req, "spaceType"),
+    } else if (metalbear_space_store_list(acct->spaces, type,
                                           text(req, "cursor"), limit,
                                           &spaces) != WF_OK) {
         return internal(resp);
@@ -243,12 +287,16 @@ static wf_status h_list_spaces(void *ctx, const wf_xrpc_request *req,
     return reply(resp, out);
 }
 
+/* A record route's operations: any one permitted admits the request. */
+#define OP(op) (1u << (op))
+
 /* The parameters every record route shares. */
 typedef struct record_target {
     metalbear_account_context *acct;
     const char *space;
     const char *collection;
     const char *rkey; /* NULL when absent */
+    unsigned allowed; /* the asked-for operations this request may do */
 } record_target;
 
 /*
@@ -258,14 +306,22 @@ typedef struct record_target {
  * spaces the caller is the authority of exist here.
  */
 static bool record_request(metalbear_server *server, const wf_xrpc_request *req,
-                           wf_xrpc_response *resp, bool write,
+                           wf_xrpc_response *resp, unsigned ops,
                            bool need_collection, record_target *out) {
+    bool write = ops != OP(MB_SPACE_READ_SELF);
     out->acct = caller(server, req, resp);
     if (!out->acct) return false;
     wf_space_uri ref = {0};
     out->space = space_param(req, resp, &ref);
     if (!out->space) return false;
     bool authority = is_authority(&ref, out->acct);
+    out->allowed = 0;
+    const char *wanted = text(req, "collection");
+    for (int op = MB_SPACE_READ_SELF; op <= MB_SPACE_DELETE; op++) {
+        if ((ops & OP(op)) && permitted(server, req, ref.type, ref.authority,
+                                        ref.skey, (mb_space_op)op, wanted))
+            out->allowed |= OP(op);
+    }
     wf_space_uri_free(&ref);
 
     const char *repo = text(req, "repo");
@@ -281,6 +337,11 @@ static bool record_request(metalbear_server *server, const wf_xrpc_request *req,
             fail(resp, 403, "Forbidden", "repo must match authenticated user");
         else
             fail(resp, 400, "RepoNotFound", "Could not find repo for DID");
+        return false;
+    }
+    /* Before looking the space up, so a refusal says nothing about it. */
+    if (!out->allowed) {
+        denied(resp);
         return false;
     }
     if (out->rkey && !wf_syntax_record_key_is_valid(out->rkey)) {
@@ -317,7 +378,9 @@ static wf_status write_record(metalbear_server *server,
                               wf_xrpc_response *resp, bool create_only) {
     if (!metalbear_check_record_body_size(req, resp)) return WF_OK;
     record_target t;
-    if (!record_request(server, req, resp, true, true, &t)) return WF_OK;
+    unsigned ops = OP(MB_SPACE_CREATE);
+    if (!create_only) ops |= OP(MB_SPACE_UPDATE);
+    if (!record_request(server, req, resp, ops, true, &t)) return WF_OK;
     const cJSON *record =
         cJSON_GetObjectItemCaseSensitive(req->params, "record");
     if (!cJSON_IsObject(record) || (!create_only && !t.rkey)) {
@@ -378,8 +441,11 @@ static wf_status write_record(metalbear_server *server,
         goto done;
     wf_status st = metalbear_space_store_put_record(
         t.acct->spaces, t.space, t.collection, rkey, cid_text, json,
-        create_only, quota);
-    if (st == WF_ERR_CONFLICT) {
+        (t.allowed & OP(MB_SPACE_CREATE)) != 0,
+        (t.allowed & OP(MB_SPACE_UPDATE)) != 0, quota);
+    if (st == WF_ERR_PERMISSION || (st == WF_ERR_CONFLICT && !create_only)) {
+        denied(resp);
+    } else if (st == WF_ERR_CONFLICT) {
         fail(resp, 400, "RecordAlreadyExists", "Record already exists");
     } else if (st == WF_ERR_RATE_LIMIT) {
         invalid(resp, "account storage quota exceeded");
@@ -419,7 +485,8 @@ static wf_status h_delete_record(void *ctx, const wf_xrpc_request *req,
                                  wf_xrpc_response *resp) {
     metalbear_server *server = ctx;
     record_target t;
-    if (!record_request(server, req, resp, true, true, &t)) return WF_OK;
+    if (!record_request(server, req, resp, OP(MB_SPACE_DELETE), true, &t))
+        return WF_OK;
     if (!t.rkey) {
         invalid(resp, "rkey is required");
         return WF_OK;
@@ -439,7 +506,8 @@ static wf_status h_delete_record(void *ctx, const wf_xrpc_request *req,
 static wf_status h_get_record(void *ctx, const wf_xrpc_request *req,
                               wf_xrpc_response *resp) {
     record_target t;
-    if (!record_request(ctx, req, resp, false, true, &t)) return WF_OK;
+    if (!record_request(ctx, req, resp, OP(MB_SPACE_READ_SELF), true, &t))
+        return WF_OK;
     if (!t.rkey) {
         invalid(resp, "rkey is required");
         return WF_OK;
@@ -479,7 +547,8 @@ static bool flag_param(const wf_xrpc_request *req, const char *name) {
 static wf_status h_list_records(void *ctx, const wf_xrpc_request *req,
                                 wf_xrpc_response *resp) {
     record_target t;
-    if (!record_request(ctx, req, resp, false, false, &t)) return WF_OK;
+    if (!record_request(ctx, req, resp, OP(MB_SPACE_READ_SELF), false, &t))
+        return WF_OK;
     int limit = limit_param(req, 50, 1000);
     if (!limit) {
         invalid(resp, "limit must be between 1 and 1000");
