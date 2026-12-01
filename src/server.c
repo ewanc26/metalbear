@@ -51,6 +51,9 @@
 #include "metalbear/oauth/oauth.h"
 #include "metalbear/oauth/oauth_account_routes.h"
 #include "metalbear/oauth/oauth_scope.h"
+#ifdef METALBEAR_MODULE_SPACES
+#include "space/space_routes.h"
+#endif
 #include "metalbear/moderation/report.h"
 #include "metalbear/oauth/oauth_routes.h"
 #include "metalbear/sequencer.h"
@@ -819,6 +822,13 @@ metalbear_server *metalbear_server_start(const metalbear_config *config) {
         LOG_ERROR("cannot register sync export routes");
         goto fail;
     }
+
+#ifdef METALBEAR_MODULE_SPACES
+    if (metalbear_space_routes_register(server) != WF_OK) {
+        LOG_ERROR("cannot register space routes");
+        goto fail;
+    }
+#endif
 
 #ifdef METALBEAR_MODULE_APPVIEW
     if (server->appview_url && server->appview_url[0]) {

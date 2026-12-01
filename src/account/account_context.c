@@ -75,6 +75,9 @@ wf_status metalbear_account_context_open_shared(
         join_path(data_directory, "video_uploads.sqlite3");
     char *video_parts_path = join_path(data_directory, "video_uploads");
 #endif
+#ifdef METALBEAR_MODULE_SPACES
+    char *space_path = join_path(data_directory, "spaces.sqlite3");
+#endif
     wf_status status = WF_ERR_ALLOC;
     if (!repo_path || !blob_path || !auth_path || !account_path || !seq_path ||
         !oauth_path || !key_path ||
@@ -139,6 +142,12 @@ wf_status metalbear_account_context_open_shared(
         goto cleanup;
 #endif
 
+#ifdef METALBEAR_MODULE_SPACES
+    if (!space_path ||
+        metalbear_space_store_open(space_path, &ctx->spaces) != WF_OK)
+        goto cleanup;
+#endif
+
     ctx->active = metalbear_account_is_active(ctx->account);
     status = WF_OK;
     *out = ctx;
@@ -151,6 +160,9 @@ cleanup:
     free(seq_path);
     free(oauth_path);
     free(key_path);
+#ifdef METALBEAR_MODULE_SPACES
+    free(space_path);
+#endif
 #ifdef METALBEAR_MODULE_VIDEO
     free(video_upload_path);
     free(video_parts_path);
@@ -189,6 +201,9 @@ void metalbear_account_context_close(metalbear_account_context *ctx) {
 #endif
     if (ctx->blobs) metalbear_blob_store_free(ctx->blobs);
     if (ctx->auth) metalbear_auth_store_free(ctx->auth);
+#ifdef METALBEAR_MODULE_SPACES
+    metalbear_space_store_free(ctx->spaces);
+#endif
     if (ctx->account) metalbear_account_store_free(ctx->account);
     if (ctx->sequencer && ctx->owns_sequencer)
         metalbear_sequencer_free(ctx->sequencer);

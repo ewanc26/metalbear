@@ -298,7 +298,7 @@ int main(void) {
              * or without an atproto-proxy header. Nothing may reach the mock:
              * its count is checked below. */
             static const char *const space_methods[] = {
-                "com.atproto.space.createRecord",
+                "com.atproto.space.applyWrites",
                 "com.atproto.memberspace.putMembers",
                 "com.atproto.managedspace.checkAccess",
                 "com.atproto.personalspace.anything",

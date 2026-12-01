@@ -471,8 +471,18 @@ static bool inactive_route_allowed(const char *nsid) {
  * or an "atproto" (full-access) OAuth grant, not to bypass scope checking
  * outright.
  */
+/* Spaces data is private. Only a full-access session token reaches it: the
+ * OAuth scope model here has no space permissions yet, so a `repo:` grant for
+ * public records must not stand in for one, and app passwords are refused as
+ * the reference refuses them. */
+static bool space_route(const char *nsid) {
+    return strncmp(nsid, "com.atproto.space.",
+                   sizeof("com.atproto.space.") - 1) == 0;
+}
+
 static bool oauth_forbidden_route(const char *nsid) {
-    return strcmp(nsid, "com.atproto.server.createAppPassword") == 0 ||
+    return space_route(nsid) ||
+           strcmp(nsid, "com.atproto.server.createAppPassword") == 0 ||
            strcmp(nsid, "com.atproto.server.activateAccount") == 0 ||
            strcmp(nsid, "com.atproto.server.deactivateAccount") == 0 ||
            strcmp(nsid, "com.atproto.server.requestAccountDelete") == 0 ||
@@ -481,7 +491,8 @@ static bool oauth_forbidden_route(const char *nsid) {
 }
 
 static bool full_access_route(const char *nsid) {
-    return strcmp(nsid, "com.atproto.server.createAppPassword") == 0 ||
+    return space_route(nsid) ||
+           strcmp(nsid, "com.atproto.server.createAppPassword") == 0 ||
            strcmp(nsid, "com.atproto.server.activateAccount") == 0 ||
            strcmp(nsid, "com.atproto.server.deactivateAccount") == 0 ||
            /* The reference requires ACCESS_FULL plus an explicit

@@ -18,6 +18,7 @@
  */
 
 #include "metalbear/schema_version.h"
+#include "record_checks.h"
 #include "repo_store_internal.h"
 
 #include "metalbear/account/account.h"
@@ -270,8 +271,8 @@ static cJSON *cbor_to_json(const wf_cbor_item *item) {
 }
 
 /* Encode a record JSON object (must contain $type) to canonical DAG-CBOR. */
-static wf_status encode_record_json(const char *record_json,
-                                    unsigned char **out_cbor, size_t *out_len) {
+wf_status metalbear_record_encode(const char *record_json,
+                                  unsigned char **out_cbor, size_t *out_len) {
     if (out_cbor) *out_cbor = NULL;
     if (out_len) *out_len = 0;
     if (!record_json || !out_cbor || !out_len) return WF_ERR_INVALID_ARG;
@@ -1755,7 +1756,7 @@ static wf_status create_record_locked(metalbear_repo_store *s,
 
     unsigned char *cbor = NULL;
     size_t cbor_len = 0;
-    st = encode_record_json(record_json, &cbor, &cbor_len);
+    st = metalbear_record_encode(record_json, &cbor, &cbor_len);
     if (st != WF_OK) return st;
 
     wf_cid out_commit = {{0}, 0}, out_record = {{0}, 0};
@@ -1860,7 +1861,7 @@ static wf_status put_record_locked(metalbear_repo_store *s,
     wf_cid old_head = s->head;
     unsigned char *cbor = NULL;
     size_t cbor_len = 0;
-    st = encode_record_json(record_json, &cbor, &cbor_len);
+    st = metalbear_record_encode(record_json, &cbor, &cbor_len);
     if (st != WF_OK) return st;
 
     /* Matches the reference (putRecord.ts): putting a record whose new
@@ -2181,7 +2182,7 @@ apply_writes_locked(metalbear_repo_store *s, const char *writes_json,
             }
             values[staged] = rec_json;
             size_t body_len = 0;
-            st = encode_record_json(rec_json, &bodies[staged], &body_len);
+            st = metalbear_record_encode(rec_json, &bodies[staged], &body_len);
             if (st != WF_OK) goto done;
             batch[staged].action =
                 is_create ? WF_REPO_WRITE_CREATE : WF_REPO_WRITE_UPDATE;

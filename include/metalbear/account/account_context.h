@@ -29,6 +29,10 @@ extern "C" {
  * owned by the server and lives for the process lifetime.
  */
 
+#ifdef METALBEAR_MODULE_SPACES
+#include "metalbear/repo/space_store.h"
+#endif
+
 typedef struct metalbear_account_context {
     char *did;
     char *handle;
@@ -36,6 +40,9 @@ typedef struct metalbear_account_context {
     metalbear_repo_store *repo;
     metalbear_blob_store *blobs;
     metalbear_auth_store *auth;
+#ifdef METALBEAR_MODULE_SPACES
+    metalbear_space_store *spaces; /* private Spaces data */
+#endif
     metalbear_account_store *account;
     /* The PDS-wide event log this account publishes into. Borrowed when the
      * server supplies one (the normal case) and owned only in the standalone
