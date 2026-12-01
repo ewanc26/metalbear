@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Added
+
+- OAuth apps can now use Spaces, through `space:` permissions, and the consent screen says what each one reaches. `atproto`, `transition:*` and `repo:` grants still give no access to private data. See `docs/spaces.md`. ([#315](https://github.com/ewanc26/metalbear/pull/315))
+
 ## [0.66.0] - 2026-12-01
 
 ### Added
