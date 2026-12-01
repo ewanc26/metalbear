@@ -60,3 +60,10 @@ proxy_destinations = "did:web:labeler.example.com#atproto_labeler"
 
 The same key is available as `appview.proxy_destinations` in YAML and as
 `METALBEAR_PROXY_DESTINATIONS` in the environment.
+
+## Methods that are never forwarded
+
+Calls under `com.atproto.space.`, `com.atproto.memberspace.`,
+`com.atproto.managedspace.` and `com.atproto.personalspace.` carry private
+data. MetalBear does not serve them yet and answers
+`501 MethodNotImplemented` itself, with or without an `atproto-proxy` header.

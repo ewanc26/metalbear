@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 /* The upstream URL for a request: the resolved AppView host plus the request
@@ -91,6 +92,23 @@ static wf_status proxy_appview(metalbear_server *server,
     return WF_OK;
 }
 
+/* Spaces methods carry private records and member lists. One this server does
+ * not implement is refused here: forwarding it would hand that data, and a
+ * service-auth token for the account, to the AppView. */
+static bool private_data_nsid(const char *nsid) {
+    static const char *const namespaces[] = {
+        "com.atproto.space.",
+        "com.atproto.memberspace.",
+        "com.atproto.managedspace.",
+        "com.atproto.personalspace.",
+    };
+    for (size_t i = 0; i < sizeof(namespaces) / sizeof(namespaces[0]); i++)
+        if (nsid &&
+            strncasecmp(nsid, namespaces[i], strlen(namespaces[i])) == 0)
+            return true;
+    return false;
+}
+
 /* Generic fallback for unmatched NSIDs. Runs before MetalBear's own auth
  * callback (the framework invokes it in place of route dispatch, not
  * alongside it -- see xrpc_server.c's dispatch), so a Bearer token offered
@@ -107,6 +125,11 @@ static wf_status proxy_appview(metalbear_server *server,
 wf_status proxy_fallback(void *ctx, const wf_xrpc_request *req,
                          wf_xrpc_response *resp) {
     metalbear_server *server = ctx;
+    if (private_data_nsid(req->nsid)) {
+        wf_xrpc_response_set_error(resp, 501, "MethodNotImplemented",
+                                   "Spaces are not supported by this server");
+        return WF_OK;
+    }
     if (!server->appview_url || !server->appview_url[0]) {
         wf_xrpc_response_set_error(resp, 501, "MethodNotImplemented",
                                    "No AppView configured");

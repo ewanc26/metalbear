@@ -294,6 +294,35 @@ int main(void) {
                 metalbear_metrics_get(METALBEAR_METRIC_PROXY_REFUSALS);
             CHECK(after - before == 3);
 
+            /* Spaces methods carry private data and are never forwarded, with
+             * or without an atproto-proxy header. Nothing may reach the mock:
+             * its count is checked below. */
+            static const char *const space_methods[] = {
+                "com.atproto.space.createRecord",
+                "com.atproto.memberspace.putMembers",
+                "com.atproto.managedspace.checkAccess",
+                "com.atproto.personalspace.anything",
+            };
+            const char *proxies[] = {
+                NULL, "did:web:appview.example.com#bsky_appview"};
+            for (size_t p = 0; p < 2; p++) {
+                CHECK(wf_xrpc_client_set_proxy(client, proxies[p]) == WF_OK);
+                for (size_t i = 0; i < 4; i++) {
+                    wf_response private_data = {0};
+                    st = wf_xrpc_procedure(client, space_methods[i],
+                                           "{\"record\":{\"secret\":true}}",
+                                           &private_data);
+                    CHECK(st == WF_ERR_HTTP);
+                    CHECK(private_data.status == 501);
+                    CHECK(private_data.body &&
+                          strstr(private_data.body, "Spaces") != NULL);
+                    wf_response_free(&private_data);
+                }
+            }
+            pthread_mutex_lock(&mock.mutex);
+            CHECK(mock.count == 0);
+            pthread_mutex_unlock(&mock.mutex);
+
             /* The configured AppView DID is on the allowlist: its header maps
              * to appview_url without a did:web lookup and reaches the mock. */
             pthread_mutex_lock(&mock.mutex);
