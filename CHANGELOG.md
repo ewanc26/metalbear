@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Added
+
+- I added the first part of AT Protocol Spaces, as an experiment: personal spaces and your own private records in them, in a per-account `spaces.sqlite3`. Only a main-password session can reach them; OAuth and app passwords are refused, and there is no sharing, sync or blobs yet. Leave it out with `-DMETALBEAR_MODULE_SPACES=OFF` (the minimal profile does). See `docs/spaces.md`. ([#313](https://github.com/ewanc26/metalbear/pull/313))
+
 ## [0.65.1] - 2026-12-01
 
 ### Security
