@@ -7,6 +7,8 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-01
+
 ### Changed
 
 - I moved to Wolfram v0.51.0. It brings the AT Protocol Spaces beta lexicons, and record validation now accepts `at:space/` URIs wherever a lexicon asks for an `at-uri`, as upstream does. MetalBear does not serve Spaces yet. ([#309](https://github.com/ewanc26/metalbear/pull/309))
