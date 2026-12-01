@@ -32,6 +32,7 @@ repo does not exist.
   account has a KEM key.
 - Blobs. A record that references one is refused.
 - `applyWrites`, `clearRecords` and import or export.
+- A taken-down account cannot list its spaces, which the reference PDS allows.
 
 Unimplemented methods answer `501 MethodNotImplemented` and are never forwarded
 to the AppView.
@@ -39,9 +40,12 @@ to the AppView.
 ## Storage
 
 Each account has its own `spaces.sqlite3`, apart from the public repository:
-no MST, no commit signature and no firehose event. Deleted rows are
-overwritten (`PRAGMA secure_delete`). Backups include the file, and deleting
-the account removes it. An older MetalBear ignores it.
+no MST, no commit signature and no firehose event. Backups include the file,
+and deleting the account removes it. An older MetalBear ignores it.
+
+Deleting a record or a space does not erase every copy at once. Freed database
+pages are zeroed (`PRAGMA secure_delete`), but the write-ahead log can hold
+the old data until it is reused, and existing backups keep it.
 
 Where the account has a repository byte quota, space records are limited to the
 same number of bytes, counted separately. Writes share the repository write
