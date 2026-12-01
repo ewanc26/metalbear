@@ -140,7 +140,9 @@ static char *sign_in_device(wf_xrpc_client *client, const char *base,
  * would just make the later, verified exchange fail on mismatch. */
 static bool seed_grant(wf_xrpc_client *client, const char *base,
                        const char *handle, const char *device_cookie,
-                       const char *client_id, const char *seed) {
+                       const char *client_id, const char *seed,
+                       const char *scope, const char *approved,
+                       wf_oauth_dpop_key **out_key, char **out_token) {
     char verifier[128];
     snprintf(verifier, sizeof(verifier),
              "v3ry-long-test-verifier-with-enough-entropy-%s", seed);
@@ -158,12 +160,14 @@ static bool seed_grant(wf_xrpc_client *client, const char *base,
     char *enc_cid = curl_easy_escape(NULL, client_id, 0);
     char *enc_redir =
         curl_easy_escape(NULL, "https://client.example/callback", 0);
+    char *enc_scope = curl_easy_escape(NULL, scope, 0);
     char par_body[1024];
     snprintf(par_body, sizeof(par_body),
-             "client_id=%s&redirect_uri=%s&scope=atproto&state=xyz&"
+             "client_id=%s&redirect_uri=%s&scope=%s&state=xyz&"
              "code_challenge=%s&"
              "dpop_jkt=%s",
-             enc_cid, enc_redir, pkce.challenge, real_jkt);
+             enc_cid, enc_redir, enc_scope, pkce.challenge, real_jkt);
+    curl_free(enc_scope);
     wf_response response = {0};
     if (oauth_form_post(client, base, "/oauth/par", par_body, NULL, 0,
                         &response) != WF_OK ||
@@ -196,6 +200,14 @@ static bool seed_grant(wf_xrpc_client *client, const char *base,
              base, enc_ru, enc_cid, enc_hint);
     curl_free(enc_ru);
     curl_free(enc_hint);
+    if (approved) {
+        /* The consent screen sends back the tokens left checked. */
+        char *enc_ok = curl_easy_escape(NULL, approved, 0);
+        size_t used = strlen(authorize_url);
+        snprintf(authorize_url + used, sizeof(authorize_url) - used,
+                 "&scope=%s", enc_ok);
+        curl_free(enc_ok);
+    }
 
     wf_http_header hdr = {"Cookie", device_cookie};
     wf_status s =
@@ -248,15 +260,91 @@ static bool seed_grant(wf_xrpc_client *client, const char *base,
              response.status == 200;
     }
     free(dpop_proof);
-    wf_oauth_dpop_key_free(dpop_key);
     if (ok) {
         cJSON *tj = json_response(&response);
         ok = cJSON_GetObjectItemCaseSensitive(tj, "refresh_token") != NULL;
+        cJSON *access = cJSON_GetObjectItemCaseSensitive(tj, "access_token");
+        if (ok && out_token && cJSON_IsString(access)) {
+            *out_token = strdup(access->valuestring);
+            *out_key = dpop_key;
+            dpop_key = NULL;
+        }
         cJSON_Delete(tj);
     }
     wf_response_free(&response);
+    wf_oauth_dpop_key_free(dpop_key);
     return ok;
 }
+
+#ifdef METALBEAR_MODULE_SPACES
+/* The status of a space write made with an OAuth access token. */
+static int space_write(wf_xrpc_client *client, const char *base,
+                       const wf_oauth_dpop_key *key, const char *token,
+                       const char *body) {
+    const char *path = "/xrpc/com.atproto.space.createRecord";
+    char htu[256], authorization[4096];
+    snprintf(htu, sizeof(htu), "https://pds.example.com%s", path);
+    snprintf(authorization, sizeof(authorization), "DPoP %s", token);
+    wf_oauth_dpop_proof_options options = {
+        .http_method = "POST", .http_uri = htu, .access_token = token};
+    char *proof = NULL;
+    if (wf_oauth_dpop_proof_create(key, &options, &proof) != WF_OK) return -1;
+    wf_http_header headers[] = {{"Authorization", authorization},
+                                {"DPoP", proof}};
+    wf_response response = {0};
+    wf_xrpc_client_set_auth(client, NULL);
+    oauth_post(client, base, path, body, headers, 2, &response);
+    int status = (int)response.status;
+    wf_response_free(&response);
+    free(proof);
+    return status;
+}
+
+/* A `space:` permission has to survive PAR, consent and the token exchange,
+ * and one the user unchecked has to be gone from the token. */
+static void check_space_consent(wf_xrpc_client *client, const char *base,
+                                const char *session, const char *cookie) {
+    const char *scope =
+        "atproto space:com.example.notes?collection=com.example.note";
+    wf_response response = {0};
+    wf_xrpc_client_set_auth(client, session);
+    CHECK(wf_xrpc_procedure(client, "com.atproto.space.createSpace",
+                            "{\"spaceType\":\"com.example.notes\",\"skey\":"
+                            "\"self\",\"policy\":{\"$type\":"
+                            "\"com.atproto.personalspace.policy\"}}",
+                            &response) == WF_OK);
+    cJSON *json = json_response(&response);
+    cJSON *space = cJSON_GetObjectItemCaseSensitive(json, "space");
+    char body[1024] = "";
+    const char *did_start =
+        cJSON_IsString(space) ? strstr(space->valuestring, "did:") : NULL;
+    if (did_start) {
+        snprintf(body, sizeof(body),
+                 "{\"space\":\"%s\",\"repo\":\"%.*s\",\"collection\":"
+                 "\"com.example.note\",\"record\":{}}",
+                 space->valuestring, (int)strcspn(did_start, "/"), did_start);
+    }
+    cJSON_Delete(json);
+    wf_response_free(&response);
+    CHECK(body[0] != '\0');
+
+    for (int narrowed = 0; narrowed < 2; narrowed++) {
+        wf_oauth_dpop_key *key = NULL;
+        char *token = NULL;
+        CHECK(seed_grant(client, base, "alice.example.com", cookie,
+                         "https://client.example/metadata.json",
+                         narrowed ? "space-no" : "space-yes", scope,
+                         narrowed ? "atproto" : NULL, &key, &token));
+        CHECK(token != NULL);
+        if (token)
+            CHECK(space_write(client, base, key, token, body) ==
+                  (narrowed ? 401 : 200));
+        free(token);
+        wf_oauth_dpop_key_free(key);
+    }
+    wf_xrpc_client_set_auth(client, NULL);
+}
+#endif
 
 int main(void) {
     char directory[] = "/tmp/metalbear-oauth-account-XXXXXX";
@@ -306,7 +394,8 @@ int main(void) {
     CHECK(bob_device != NULL);
 
     CHECK(seed_grant(client, base, "alice.example.com", alice_device,
-                     "https://client.example/metadata.json", "grant1"));
+                     "https://client.example/metadata.json", "grant1",
+                     "atproto", NULL, NULL, NULL));
 
     /* ---- listDevices: Alice sees her own device session ----------------*/
     wf_xrpc_client_set_auth(client, alice_tok);
@@ -367,6 +456,10 @@ int main(void) {
         CHECK(response.status == 200);
         wf_response_free(&response);
     }
+
+#ifdef METALBEAR_MODULE_SPACES
+    check_space_consent(client, base, alice_tok, alice_device);
+#endif
 
     /* ---- Alice revokes her own device session ---------------------------*/
     wf_xrpc_client_set_auth(client, alice_tok);
