@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Fixed
+
+- I stopped the web sign-in page following a `redirect` link to another site. It now accepts only same-origin paths, and the consent page's external client link sets `noopener`. ([#342](https://github.com/ewanc26/metalbear/pull/342))
+
 ## [0.68.2] - 2026-12-04
 
 ### Fixed
