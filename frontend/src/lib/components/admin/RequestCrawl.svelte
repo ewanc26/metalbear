@@ -51,7 +51,7 @@
 				bind:value={hostname}
 				placeholder="your.pds.example"
 				required
-				class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+				class="input px-3 py-2"
 			/>
 		</label>
 		<label class="min-w-64 flex-1 flex-col gap-1 text-xs text-slate-500">
@@ -60,28 +60,22 @@
 				type="text"
 				bind:value={relayHosts}
 				placeholder="bsky.network, relay.example"
-				class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+				class="input px-3 py-2"
 			/>
 		</label>
-		<button
-			type="submit"
-			disabled={pending}
-			class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-		>
+		<button type="submit" disabled={pending} class="btn">
 			{pending ? 'Requesting…' : 'Request crawl'}
 		</button>
 	</div>
 
 	{#if error}
-		<p class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">
+		<p class="alert-error">
 			{error}
 		</p>
 	{/if}
 
 	{#if notice}
-		<p
-			class="rounded-lg border border-emerald-900/60 bg-emerald-950/40 px-4 py-2.5 text-sm text-emerald-300"
-		>
+		<p class="alert-ok">
 			{notice}
 		</p>
 	{/if}

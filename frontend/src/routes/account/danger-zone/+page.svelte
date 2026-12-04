@@ -111,13 +111,13 @@
 	<title>Danger zone — MetalBear</title>
 </svelte:head>
 
-<main class="mx-auto max-w-2xl px-6 py-12">
-	<h1 class="mb-8 text-2xl font-semibold text-white">Danger zone</h1>
+<main class="page">
+	<h1 class="page-title">Danger zone</h1>
 
 	{#if loading}
 		<p class="text-sm text-slate-400">Loading…</p>
 	{:else if loadError}
-		<p class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-3 text-sm text-red-300">
+		<p class="alert-error">
 			{loadError}
 		</p>
 	{:else if current}
@@ -142,9 +142,7 @@
 				{togglePending ? 'Working…' : current.active ? 'Deactivate account' : 'Reactivate account'}
 			</button>
 			{#if toggleError}
-				<p
-					class="mt-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error mt-4">
 					{toggleError}
 				</p>
 			{/if}
@@ -216,9 +214,7 @@
 			{/if}
 
 			{#if deleteError}
-				<p
-					class="mt-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error mt-4">
 					{deleteError}
 				</p>
 			{/if}
@@ -226,8 +222,6 @@
 	{/if}
 
 	<p class="mt-8 text-center text-sm text-slate-500">
-		<a href={resolve('/account')} class="text-emerald-500 hover:text-emerald-400"
-			>← Account settings</a
-		>
+		<a href={resolve('/account')} class="link">← Account settings</a>
 	</p>
 </main>

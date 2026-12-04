@@ -19,15 +19,10 @@
 </script>
 
 <AuthShell {title}>
-	<div class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-3 text-sm text-red-300">
+	<div class="alert-error">
 		<p>{displayMessage}</p>
 	</div>
 	{#if retry}
-		<button
-			onclick={retry}
-			class="mt-4 w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500"
-		>
-			Try again
-		</button>
+		<button onclick={retry} class="btn-primary mt-4 w-full py-2.5"> Try again </button>
 	{/if}
 </AuthShell>

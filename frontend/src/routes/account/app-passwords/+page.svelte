@@ -79,28 +79,26 @@
 	<title>App passwords — MetalBear</title>
 </svelte:head>
 
-<main class="mx-auto max-w-2xl px-6 py-12">
-	<h1 class="mb-2 text-2xl font-semibold text-white">App passwords</h1>
-	<p class="mb-8 text-sm text-slate-400">
+<main class="page">
+	<h1 class="page-title">App passwords</h1>
+	<p class="page-lede">
 		App passwords let third-party clients access your account without sharing your main password.
 	</p>
 
 	<!-- Create form -->
-	<section class="mb-10 rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-		<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">
-			Create app password
-		</h2>
+	<section class="card mb-10">
+		<h2 class="card-title mb-4">Create app password</h2>
 		<form onsubmit={handleCreate} class="flex flex-col gap-4">
 			<div class="flex flex-col gap-4 sm:flex-row sm:items-end">
 				<div class="flex-1">
-					<label for="name" class="mb-1.5 block text-sm font-medium text-slate-300">Name</label>
+					<label for="name" class="label">Name</label>
 					<input
 						id="name"
 						type="text"
 						bind:value={newName}
 						placeholder="My client"
 						required
-						class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+						class="input w-full px-4 py-2"
 					/>
 				</div>
 				<label class="flex items-center gap-2 pb-2 text-sm text-slate-300">
@@ -111,28 +109,20 @@
 					/>
 					Privileged
 				</label>
-				<button
-					type="submit"
-					disabled={creating || !newName}
-					class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-				>
+				<button type="submit" disabled={creating || !newName} class="btn-primary">
 					{creating ? 'Creating…' : 'Create'}
 				</button>
 			</div>
 		</form>
 
 		{#if createError}
-			<p
-				class="mt-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-			>
+			<p class="alert-error mt-4">
 				{createError}
 			</p>
 		{/if}
 
 		{#if createdPassword}
-			<div
-				class="mt-4 rounded-lg border border-emerald-900/60 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-300"
-			>
+			<div class="alert-ok mt-4">
 				<p class="mb-2 font-medium">App password created — copy it now, you won't see it again.</p>
 				<div class="flex items-center gap-2">
 					<code
@@ -152,15 +142,13 @@
 	</section>
 
 	<!-- Existing passwords -->
-	<section class="rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-		<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">
-			Existing app passwords
-		</h2>
+	<section class="card">
+		<h2 class="card-title mb-4">Existing app passwords</h2>
 
 		{#if loading}
 			<p class="text-sm text-slate-400">Loading…</p>
 		{:else if error}
-			<p class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">
+			<p class="alert-error">
 				{error}
 			</p>
 		{:else if passwords.length === 0}
@@ -168,7 +156,7 @@
 		{:else}
 			<ul class="divide-y divide-slate-800">
 				{#each passwords as pw (pw.name)}
-					<li class="flex items-center justify-between gap-4 py-3">
+					<li class="list-row">
 						<div>
 							<span class="text-sm text-slate-200">{pw.name}</span>
 							<div class="mt-0.5 flex items-center gap-2">
@@ -196,8 +184,6 @@
 	</section>
 
 	<p class="mt-8 text-center text-sm text-slate-500">
-		<a href={resolve('/account')} class="text-emerald-500 hover:text-emerald-400"
-			>← Account settings</a
-		>
+		<a href={resolve('/account')} class="link">← Account settings</a>
 	</p>
 </main>

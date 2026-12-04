@@ -57,7 +57,7 @@
 	{#if step === 'request'}
 		<form onsubmit={handleRequest} class="flex flex-col gap-5">
 			<div>
-				<label for="email" class="mb-1.5 block text-sm font-medium text-slate-300">Email</label>
+				<label for="email" class="label">Email</label>
 				<input
 					id="email"
 					type="email"
@@ -65,31 +65,24 @@
 					placeholder="you@example.com"
 					required
 					autocomplete="email"
-					class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input w-full px-4 py-2.5"
 				/>
 			</div>
 
 			{#if error}
-				<p
-					class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error">
 					{error}
 				</p>
 			{/if}
 
-			<button
-				type="submit"
-				disabled={loading || !email}
-				class="mt-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-			>
+			<button type="submit" disabled={loading || !email} class="btn-primary mt-2 py-2.5">
 				{loading ? 'Sending…' : 'Send reset code'}
 			</button>
 		</form>
 	{:else if step === 'confirm'}
 		<form onsubmit={handleConfirm} class="flex flex-col gap-5">
 			<div>
-				<label for="token" class="mb-1.5 block text-sm font-medium text-slate-300">Reset code</label
-				>
+				<label for="token" class="label">Reset code</label>
 				<input
 					id="token"
 					type="text"
@@ -97,14 +90,12 @@
 					placeholder="XXXXX-XXXXX"
 					required
 					autocomplete="one-time-code"
-					class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input w-full px-4 py-2.5"
 				/>
 			</div>
 
 			<div>
-				<label for="password" class="mb-1.5 block text-sm font-medium text-slate-300"
-					>New password</label
-				>
+				<label for="password" class="label">New password</label>
 				<div class="relative">
 					<input
 						id="password"
@@ -112,7 +103,7 @@
 						bind:value={password}
 						required
 						autocomplete="new-password"
-						class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 pr-10 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+						class="input w-full px-4 py-2.5 pr-10"
 					/>
 					<button
 						type="button"
@@ -125,9 +116,7 @@
 			</div>
 
 			{#if error}
-				<p
-					class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error">
 					{error}
 				</p>
 			{/if}
@@ -135,7 +124,7 @@
 			<button
 				type="submit"
 				disabled={loading || !token || !password}
-				class="mt-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+				class="btn-primary mt-2 py-2.5"
 			>
 				{loading ? 'Resetting…' : 'Reset password'}
 			</button>
@@ -153,17 +142,11 @@
 			<p class="text-sm text-emerald-300">
 				Password reset. You can now sign in with your new password.
 			</p>
-			<a
-				href={resolve('/login')}
-				class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500"
-			>
-				Sign in
-			</a>
+			<a href={resolve('/login')} class="btn-primary py-2.5"> Sign in </a>
 		</div>
 	{/if}
 
 	<p class="mt-4 text-center text-sm text-slate-500">
-		<a href={resolve('/login')} class="text-emerald-500 hover:text-emerald-400">← Back to sign in</a
-		>
+		<a href={resolve('/login')} class="link">← Back to sign in</a>
 	</p>
 </AuthShell>

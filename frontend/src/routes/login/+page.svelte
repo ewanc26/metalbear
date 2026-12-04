@@ -5,7 +5,9 @@
 		createSession,
 		signInDevice,
 		passkeyAuthenticateOptions,
-		passkeyAuthenticateVerify
+		passkeyAuthenticateVerify,
+		toSession,
+		XrpcError
 	} from '#lib/pds.ts';
 	import { authenticateWithPasskey, isWebAuthnSupported } from '#lib/webauthn.ts';
 	import { goto } from '$app/navigation';
@@ -36,40 +38,54 @@
 		return target.startsWith('/oauth/consent');
 	}
 
+	/* A trusted-device token is per account, so it is kept under the
+	 * identifier it was earned with. The server checks it against its own
+	 * keyed hash; sending a stale one only means the code is asked for again. */
+	const TRUST_KEY = 'metalbear_trusted_devices';
+	function trustedTokens(): Record<string, string> {
+		try {
+			return JSON.parse(localStorage.getItem(TRUST_KEY) ?? '{}');
+		} catch {
+			return {};
+		}
+	}
+	function rememberDevice(id: string, token: string) {
+		localStorage.setItem(TRUST_KEY, JSON.stringify({ ...trustedTokens(), [id]: token }));
+	}
+
+	let needsCode = $state(false);
+	let code = $state('');
+	let trustDevice = $state(false);
+
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
 		error = '';
 		loading = true;
+		const id = identifier.trim().toLowerCase();
 		try {
-			/*
-			 * Always establish a device session on password login, not just
-			 * for the OAuth redirect case: it's the same proof either way
-			 * ("this browser just presented the account password"), and
-			 * /account/security's passkey registration needs one to exist no
-			 * matter how the user got there -- reaching security settings
-			 * through a plain top-level login is the common case, not the
-			 * OAuth-consent one.
-			 */
-			const [session] = await Promise.all([
-				createSession(identifier, password),
-				signInDevice(identifier, password)
-			]);
-			auth.login({
-				accessJwt: session.accessJwt,
-				refreshJwt: session.refreshJwt,
-				handle: session.handle,
-				did: session.did,
-				email: session.email,
-				emailConfirmed: session.emailConfirmed,
-				emailAuthFactor: session.emailAuthFactor,
-				active: session.active,
-				status: session.status,
-				didDoc: session.didDoc
+			const session = await createSession(identifier, password, {
+				authFactorToken: needsCode ? code.replace(/\s+/g, '') : undefined,
+				trustedDeviceToken: needsCode ? undefined : trustedTokens()[id]
 			});
+			if (session.trustedDeviceToken && trustDevice) rememberDevice(id, session.trustedDeviceToken);
+			/*
+			 * Establish a device session on every password login, not just for
+			 * the OAuth redirect: /account/security's passkey registration needs
+			 * one however the user got there. It runs only after createSession
+			 * has accepted the password and any second factor.
+			 */
+			await signInDevice(identifier, password);
+			auth.login(toSession(session));
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- redirect target comes from the OAuth consent flow
 			goto(redirectTo);
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Login failed';
+			if (err instanceof XrpcError && err.code === 'AuthFactorTokenRequired') {
+				if (needsCode) error = err.message;
+				needsCode = true;
+				code = '';
+			} else {
+				error = err instanceof Error ? err.message : 'Login failed';
+			}
 		} finally {
 			loading = false;
 		}
@@ -119,15 +135,10 @@
 	<title>Sign in — MetalBear</title>
 </svelte:head>
 
-<AuthShell
-	title="Sign in"
-	subtitle="Use your account handle or email and an app password to sign in."
->
+<AuthShell title="Sign in" subtitle="Use your account handle or email and your password.">
 	<form onsubmit={handleSubmit} class="flex flex-col gap-5">
 		<div>
-			<label for="identifier" class="mb-1.5 block text-sm font-medium text-slate-300"
-				>Handle or email</label
-			>
+			<label for="identifier" class="label">Handle or email</label>
 			<input
 				id="identifier"
 				type="text"
@@ -135,26 +146,24 @@
 				placeholder="alice.bsky.social"
 				required
 				autocomplete="username"
-				class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+				class="input w-full px-4 py-2.5"
 			/>
 		</div>
 
 		<div>
 			<div class="mb-1.5 flex items-center justify-between">
 				<label for="password" class="block text-sm font-medium text-slate-300">Password</label>
-				<a href={resolve('/reset-password')} class="text-xs text-emerald-500 hover:text-emerald-400"
-					>Forgot password?</a
-				>
+				<a href={resolve('/reset-password')} class="link text-xs">Forgot password?</a>
 			</div>
 			<div class="relative">
 				<input
 					id="password"
 					type={showPassword ? 'text' : 'password'}
 					bind:value={password}
-					placeholder="App password"
+					placeholder="Password"
 					required
 					autocomplete="current-password"
-					class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 pr-10 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input w-full px-4 py-2.5 pr-10"
 				/>
 				<button
 					type="button"
@@ -166,18 +175,40 @@
 			</div>
 		</div>
 
+		{#if needsCode}
+			<div>
+				<label for="code" class="label">Two-factor code</label>
+				<input
+					id="code"
+					bind:value={code}
+					placeholder="123456 or a backup code"
+					required
+					autocomplete="one-time-code"
+					inputmode="text"
+					class="input w-full px-4 py-2.5 font-mono tracking-widest"
+				/>
+				<p class="mt-1.5 text-xs text-slate-500">
+					Enter the code from your authenticator app, or one of your backup codes.
+				</p>
+				<label class="mt-3 flex items-center gap-2 text-sm text-slate-400">
+					<input type="checkbox" bind:checked={trustDevice} class="accent-emerald-600" />
+					Trust this browser and skip the code next time
+				</label>
+			</div>
+		{/if}
+
 		{#if error}
-			<p class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">
+			<p class="alert-error">
 				{error}
 			</p>
 		{/if}
 
 		<button
 			type="submit"
-			disabled={loading || !identifier || !password}
-			class="mt-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+			disabled={loading || !identifier || !password || (needsCode && !code)}
+			class="btn-primary mt-2 py-2.5"
 		>
-			{loading ? 'Signing in…' : 'Sign in'}
+			{loading ? 'Signing in…' : needsCode ? 'Verify and sign in' : 'Sign in'}
 		</button>
 
 		{#if isOauthRedirect(redirectTo) && isWebAuthnSupported()}
@@ -185,7 +216,7 @@
 				type="button"
 				onclick={handlePasskeySignIn}
 				disabled={passkeyPending || !identifier}
-				class="rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-slate-300 transition hover:border-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+				class="btn py-2.5"
 			>
 				{passkeyPending ? 'Waiting for passkey…' : 'Sign in with a passkey instead'}
 			</button>
@@ -193,6 +224,6 @@
 	</form>
 
 	<p class="mt-4 text-center text-sm text-slate-500">
-		<a href={resolve('/')} class="text-emerald-500 hover:text-emerald-400">← Back to status</a>
+		<a href={resolve('/')} class="link">← Back to status</a>
 	</p>
 </AuthShell>

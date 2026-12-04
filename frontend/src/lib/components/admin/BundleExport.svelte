@@ -42,9 +42,7 @@
 	</button>
 
 	{#if error}
-		<p
-			class="mt-3 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-		>
+		<p class="alert-error mt-3">
 			{error}
 		</p>
 	{/if}

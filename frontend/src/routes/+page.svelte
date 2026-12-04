@@ -154,9 +154,7 @@
 	{/if}
 
 	{#if failed}
-		<p
-			class="mb-10 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-3 text-sm text-red-300"
-		>
+		<p class="alert-error mb-10">
 			Could not reach this server's XRPC endpoints. It may be restarting.
 		</p>
 	{/if}
@@ -345,7 +343,7 @@
 						<dd class="text-sm text-slate-200">
 							{#if info.operator.url}
 								<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- operator URLs are passed through verbatim -->
-								<a class="text-emerald-500 hover:text-emerald-400" href={info.operator.url}>
+								<a class="link" href={info.operator.url}>
 									{info.operator.name}
 								</a>
 							{:else}{info.operator.name}{/if}
@@ -356,10 +354,7 @@
 					<div>
 						<dt class="text-sm text-slate-500">Contact</dt>
 						<dd class="text-sm">
-							<a
-								class="text-emerald-500 hover:text-emerald-400"
-								href="mailto:{info.operator.email}"
-							>
+							<a class="link" href="mailto:{info.operator.email}">
 								{info.operator.email}
 							</a>
 						</dd>
@@ -370,9 +365,7 @@
 						<dt class="text-sm text-slate-500">Privacy policy</dt>
 						<dd class="text-sm">
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- operator URLs are passed through verbatim -->
-							<a class="text-emerald-500 hover:text-emerald-400" href={server.links.privacyPolicy}>
-								Read
-							</a>
+							<a class="link" href={server.links.privacyPolicy}> Read </a>
 						</dd>
 					</div>
 				{/if}
@@ -381,9 +374,7 @@
 						<dt class="text-sm text-slate-500">Terms of service</dt>
 						<dd class="text-sm">
 							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- operator URLs are passed through verbatim -->
-							<a class="text-emerald-500 hover:text-emerald-400" href={server.links.termsOfService}>
-								Read
-							</a>
+							<a class="link" href={server.links.termsOfService}> Read </a>
 						</dd>
 					</div>
 				{/if}
@@ -396,10 +387,7 @@
 		<div class="flex items-start gap-4">
 			<div class="min-w-0">
 				<h2 class="text-sm font-semibold text-slate-200">
-					Running <a
-						class="text-emerald-500 hover:text-emerald-400"
-						href="https://github.com/ewanc26/metalbear">MetalBear</a
-					>
+					Running <a class="link" href="https://github.com/ewanc26/metalbear">MetalBear</a>
 					{#if info?.software?.version}
 						<span class="font-mono text-xs text-slate-500">{info.software.version}</span>
 					{/if}
@@ -426,17 +414,12 @@
 				{/if}
 				<p class="mt-1.5 text-sm text-slate-400">
 					An AT Protocol Personal Data Server written from scratch in C/C++, on the
-					<a
-						class="text-emerald-500 hover:text-emerald-400"
-						href="https://github.com/ewanc26/wolfram">Wolfram</a
-					> SDK. Free software, AGPL-3.0.
+					<a class="link" href="https://github.com/ewanc26/wolfram">Wolfram</a> SDK. Free software, AGPL-3.0.
 				</p>
 				{#if info?.operator?.supportUrl}
 					<p class="mt-3 text-sm text-slate-400">
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- operator URLs are passed through verbatim -->
-						<a class="text-emerald-500 hover:text-emerald-400" href={info.operator.supportUrl}>
-							Support this work →
-						</a>
+						<a class="link" href={info.operator.supportUrl}> Support this work → </a>
 					</p>
 				{/if}
 			</div>
@@ -445,14 +428,10 @@
 
 	<footer class="mt-12 border-t border-slate-800 pt-6">
 		<nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-			<a class="text-emerald-500 hover:text-emerald-400" href="https://github.com/ewanc26/metalbear"
-				>Source</a
-			>
-			<a class="text-emerald-500 hover:text-emerald-400" href="https://github.com/ewanc26/wolfram"
-				>Wolfram SDK</a
-			>
-			<a class="text-emerald-500 hover:text-emerald-400" href="https://atproto.com">AT Protocol</a>
-			<a class="text-emerald-500 hover:text-emerald-400" href={resolve('/repo')}>Repo browser</a>
+			<a class="link" href="https://github.com/ewanc26/metalbear">Source</a>
+			<a class="link" href="https://github.com/ewanc26/wolfram">Wolfram SDK</a>
+			<a class="link" href="https://atproto.com">AT Protocol</a>
+			<a class="link" href={resolve('/repo')}>Repo browser</a>
 		</nav>
 		<p class="mt-4 text-xs text-slate-600">
 			Public endpoints are served under <code class="text-slate-500">/xrpc/</code>.

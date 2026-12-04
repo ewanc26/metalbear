@@ -57,18 +57,18 @@
 	<title>Connected apps — MetalBear</title>
 </svelte:head>
 
-<main class="mx-auto max-w-2xl px-6 py-12">
-	<h1 class="mb-2 text-2xl font-semibold text-white">Connected apps</h1>
-	<p class="mb-8 text-sm text-slate-400">
+<main class="page">
+	<h1 class="page-title">Connected apps</h1>
+	<p class="page-lede">
 		Applications you've authorized via OAuth to access your account. Disconnecting an app ends its
 		access immediately, rather than waiting for its current token to expire.
 	</p>
 
-	<section class="rounded-lg border border-slate-800 bg-slate-900/30 p-6">
+	<section class="card">
 		{#if loading}
 			<p class="text-sm text-slate-400">Loading…</p>
 		{:else if error}
-			<p class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">
+			<p class="alert-error">
 				{error}
 			</p>
 		{:else if grants.length === 0}
@@ -76,7 +76,7 @@
 		{:else}
 			<ul class="divide-y divide-slate-800">
 				{#each grants as grant (grant.clientId)}
-					<li class="flex items-center justify-between gap-4 py-3">
+					<li class="list-row">
 						<div>
 							<span class="text-sm break-all text-slate-200">{grant.clientId}</span>
 							<div class="mt-1 flex flex-wrap gap-1.5">
@@ -106,8 +106,6 @@
 	</section>
 
 	<p class="mt-8 text-center text-sm text-slate-500">
-		<a href={resolve('/account')} class="text-emerald-500 hover:text-emerald-400"
-			>← Account settings</a
-		>
+		<a href={resolve('/account')} class="link">← Account settings</a>
 	</p>
 </main>

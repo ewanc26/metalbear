@@ -188,7 +188,7 @@
 		{#if loading}
 			<p class="text-sm text-slate-400">Loading…</p>
 		{:else if !clientId || !requestUri}
-			<div class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-3 text-sm text-red-300">
+			<div class="alert-error">
 				<p class="font-medium">Missing information</p>
 				<p class="mt-1 text-red-300/90">
 					This link is missing information needed to continue. Go back to the application and try
@@ -196,7 +196,7 @@
 				</p>
 			</div>
 			<p class="mt-4 text-center text-sm text-slate-500">
-				<a href={resolve('/')} class="text-emerald-500 hover:text-emerald-400">← Back to status</a>
+				<a href={resolve('/')} class="link">← Back to status</a>
 			</p>
 		{:else if picking}
 			<div>
@@ -231,9 +231,7 @@
 				</p>
 				<form onsubmit={handleIdentifierSubmit} class="flex flex-col gap-4">
 					<div>
-						<label for="identifier" class="mb-1.5 block text-sm font-medium text-slate-300"
-							>Handle or DID</label
-						>
+						<label for="identifier" class="label">Handle or DID</label>
 						<input
 							id="identifier"
 							type="text"
@@ -241,30 +239,24 @@
 							placeholder="alice.bsky.social"
 							required
 							autocomplete="username"
-							class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+							class="input w-full px-4 py-2.5"
 						/>
 					</div>
-					<button
-						type="submit"
-						disabled={!identifierInput.trim()}
-						class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-					>
+					<button type="submit" disabled={!identifierInput.trim()} class="btn-primary py-2.5">
 						Continue
 					</button>
 				</form>
 			</div>
 		{:else if infoError}
-			<div class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-3 text-sm text-red-300">
+			<div class="alert-error">
 				<p class="font-medium">{INFO_ERROR_TEXT[infoError].heading}</p>
 				<p class="mt-1 text-red-300/90">{INFO_ERROR_TEXT[infoError].message}</p>
 			</div>
 			<div class="mt-4 flex justify-center gap-4 text-sm">
 				{#if infoError === 'server_error'}
-					<button onclick={handleRetryInfo} class="text-emerald-500 hover:text-emerald-400">
-						Try again
-					</button>
+					<button onclick={handleRetryInfo} class="link"> Try again </button>
 				{/if}
-				<a href={resolve('/')} class="text-emerald-500 hover:text-emerald-400">← Back to status</a>
+				<a href={resolve('/')} class="link">← Back to status</a>
 			</div>
 		{:else if info}
 			<div class="flex flex-col gap-5">
@@ -354,11 +346,7 @@
 				{/if}
 
 				<div class="flex gap-3">
-					<button
-						onclick={handleApprove}
-						disabled={confirming}
-						class="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-					>
+					<button onclick={handleApprove} disabled={confirming} class="btn-primary flex-1 py-2.5">
 						{confirming ? 'Authorizing…' : 'Approve'}
 					</button>
 					<button

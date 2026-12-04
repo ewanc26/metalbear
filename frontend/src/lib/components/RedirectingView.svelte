@@ -34,9 +34,7 @@
 		<p class="mt-2 text-sm text-slate-400">
 			{#if shown}
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- OAuth redirect URLs are passed through verbatim -->
-				<a href={redirectUrl} class="text-emerald-500 hover:text-emerald-400">
-					Click here if you are not redirected automatically.
-				</a>
+				<a href={redirectUrl} class="link"> Click here if you are not redirected automatically. </a>
 			{:else}
 				Redirecting…
 			{/if}
