@@ -484,16 +484,17 @@ bool check_endpoint_rate_limit(wf_rate_limiter *tier_a, wf_rate_limiter *tier_b,
             limiting = i;
         }
     }
-    /* Say what the limit is, not just when one more attempt gets through:
-     * Retry-After is the time to the next allowed attempt (one point
-     * refilling), and a client that retries only on that promise would be
-     * refused again straight away. */
-    char message[192];
+    /* Say both the next allowed time and the full allowance. Retry-After is
+     * the next allowed time: the bucket refills one point at a time, so a
+     * request after that is accepted, and a longer wait is not required. The
+     * full allowance is back within duration_seconds of an empty bucket. */
+    char message[256];
     snprintf(message, sizeof(message),
              "Rate limit exceeded: %u requests per %u seconds. The next "
-             "request is allowed in %u seconds.",
+             "request is allowed in %u seconds, and the full allowance is back "
+             "within %u seconds.",
              statuses[limiting].limit, statuses[limiting].duration_seconds,
-             retry_after);
+             retry_after, statuses[limiting].duration_seconds);
     wf_xrpc_response_set_error(response, 429, "RateLimitExceeded", message);
     char ra_str[16];
     snprintf(ra_str, sizeof(ra_str), "%u", retry_after);
