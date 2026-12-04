@@ -59,3 +59,30 @@ cannot read that, so the C pages need a cookie session:
 
 - A general template language, or a framework.
 - Any change to the XRPC API. The pages call the same handlers the Svelte UI does.
+
+## Decisions
+
+Recorded so the port does not reopen them page by page.
+
+- **Session cookie:** `mb_web`, `HttpOnly; Secure; SameSite=Strict; Path=/`.
+  `Strict` rather than the OAuth cookie's `Lax`, because nothing in the account
+  pages is reached by a cross-site link.
+- **Lifetime:** 12 hours sliding from the last request, and a hard cap of 7
+  days. Sign-out deletes the server-side row, so a copied cookie stops working
+  at once.
+- **Storage:** a row in the account's auth database, keyed by a hash of the
+  cookie value. The raw value is never stored, as the trusted-device tokens
+  already are.
+- **CSRF:** a synchronizer token per session, in a hidden field, checked on
+  every state-changing POST. Not a double-submit cookie, because the token
+  already lives server-side.
+- **Re-authentication:** turning two-factor off, changing the password, deleting
+  the account and importing a repository ask for the password again, and count
+  as fresh for five minutes.
+- **Two-factor on the web sign-in:** the C sign-in page calls the same
+  `createSession` path as the Svelte form, so it asks for the factor the same
+  way.
+- **Phase one scope:** sign-in, sign-out and the account overview only. The
+  Svelte build keeps the other pages until their C versions exist.
+- **Open security item:** `/oauth/signin` must check the second factor before
+  phase one ships. Tracked privately, not in this document.
