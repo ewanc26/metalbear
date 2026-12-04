@@ -20,7 +20,7 @@ int verify_oauth_credential(void *ctx, const char *identifier,
                             const char *password, char *out, size_t out_len);
 metalbear_oauth_factor_result
 verify_oauth_second_factor(void *ctx, const char *identifier,
-                           const char *factor_token,
+                           const char *client_ip, const char *factor_token,
                            const char *trusted_device_token);
 
 #ifdef __cplusplus

@@ -285,6 +285,20 @@ int main(void) {
     CHECK(login(client, "alice.example.com", "alicesecret", "000000", NULL) ==
           401);
 
+    /* The device-session route must check the factor as well. It runs first,
+     * while the sign-in rate budget for this account is still unspent. A
+     * correct password alone is refused, a wrong code is refused, and a backup
+     * code works once. */
+    CHECK(oauth_signin(base, "alice.example.com", "alicesecret", NULL) == 401);
+    CHECK(oauth_signin(base, "alice.example.com", "alicesecret", "000000") ==
+          401);
+    CHECK(oauth_signin(base, "alice.example.com", "wrongpass", backup[7]) ==
+          401);
+    CHECK(oauth_signin(base, "alice.example.com", "alicesecret", backup[7]) ==
+          200);
+    CHECK(oauth_signin(base, "alice.example.com", "alicesecret", backup[7]) ==
+          401);
+
     /* The confirming code's step is spent. A code for the next step is fresh,
      * and it logs in once: replaying it is refused. */
     char next[8];
@@ -431,19 +445,6 @@ int main(void) {
     CHECK(fresh != NULL);
     wf_xrpc_client_set_auth(client, fresh);
     free(fresh);
-
-    /* The device-session route must check the factor as well. A correct
-     * password alone is refused, a wrong code is refused, and a backup code
-     * works once. The main account password is what this route accepts. */
-    CHECK(oauth_signin(base, "alice.example.com", "newsecret", NULL) == 401);
-    CHECK(oauth_signin(base, "alice.example.com", "newsecret", "000000") ==
-          401);
-    CHECK(oauth_signin(base, "alice.example.com", "wrongpass", backup[7]) ==
-          401);
-    CHECK(oauth_signin(base, "alice.example.com", "newsecret", backup[7]) ==
-          200);
-    CHECK(oauth_signin(base, "alice.example.com", "newsecret", backup[7]) ==
-          401);
 
     /* Disable needs the password and a current code. A wrong password is
      * refused. */
