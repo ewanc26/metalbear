@@ -3,6 +3,7 @@
 #include "metalbear/schema_version.h"
 #include "metalbear/oauth/oauth.h"
 #include "metalbear/oauth/oauth_scope.h"
+#include "metalbear/oauth/signing.h"
 
 #include "wolfram/crypto.h"
 
@@ -134,11 +135,11 @@ wf_status metalbear_oauth_public_jwk(metalbear_oauth_store *store,
     root = cJSON_CreateObject();
     if (status != WF_OK || !root ||
         !cJSON_AddStringToObject(root, "kty", "EC") ||
-        !cJSON_AddStringToObject(root, "crv", "P-256") ||
+        !cJSON_AddStringToObject(root, "crv", METALBEAR_OAUTH_JWK_CRV) ||
         !cJSON_AddStringToObject(root, "x", x_b64) ||
         !cJSON_AddStringToObject(root, "y", y_b64) ||
         !cJSON_AddStringToObject(root, "use", "sig") ||
-        !cJSON_AddStringToObject(root, "alg", "ES256") ||
+        !cJSON_AddStringToObject(root, "alg", METALBEAR_OAUTH_JWT_ALG) ||
         !cJSON_AddStringToObject(root, "kid", "metalbear-oauth")) {
         status = status == WF_OK ? WF_ERR_ALLOC : status;
         goto done;
@@ -675,13 +676,13 @@ static char *create_access_jwt(metalbear_oauth_store *store,
     cJSON *cnf = cJSON_CreateObject();
     char *header_json = NULL, *payload_json = NULL, *header_b64 = NULL;
     char *payload_b64 = NULL, *signature_b64 = NULL, *input = NULL, *jwt = NULL;
-    unsigned char signature[64];
+    unsigned char signature[METALBEAR_OAUTH_SIG_BYTES];
     char *jti = NULL;
     int64_t now = (int64_t)time(NULL);
     if (!header || !payload || !cnf || random_value(16, &jti) != WF_OK)
         goto done;
     cJSON_AddStringToObject(header, "typ", "at+jwt");
-    cJSON_AddStringToObject(header, "alg", "ES256");
+    cJSON_AddStringToObject(header, "alg", METALBEAR_OAUTH_JWT_ALG);
     cJSON_AddStringToObject(header, "kid", "metalbear-oauth");
     cJSON_AddStringToObject(payload, "iss", store->issuer);
     cJSON_AddStringToObject(payload, "sub", subject);
