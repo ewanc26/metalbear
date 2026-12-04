@@ -1629,7 +1629,7 @@ static wf_status oauth_signin(void *ctx, const wf_xrpc_request *req,
     const cJSON *device =
         cJSON_GetObjectItemCaseSensitive(req->params, "trustedDeviceToken");
     switch (rctx->verify_second_factor(
-        rctx->resolver_ctx, identifier->valuestring,
+        rctx->resolver_ctx, identifier->valuestring, req->client_ip,
         cJSON_IsString(factor) ? factor->valuestring : NULL,
         cJSON_IsString(device) ? device->valuestring : NULL)) {
         case METALBEAR_OAUTH_FACTOR_OK:

@@ -62,8 +62,8 @@ typedef enum metalbear_oauth_factor_result {
  * an account with two-factor login on.
  */
 typedef metalbear_oauth_factor_result (*metalbear_oauth_second_factor_check)(
-    void *ctx, const char *identifier, const char *factor_token,
-    const char *trusted_device_token);
+    void *ctx, const char *identifier, const char *client_ip,
+    const char *factor_token, const char *trusted_device_token);
 
 /*
  * `resolve_subject` names which account an authorization is for. It is

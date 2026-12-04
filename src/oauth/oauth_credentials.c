@@ -60,12 +60,12 @@ int verify_oauth_credential(void *ctx, const char *identifier,
  * The second factor for /oauth/signin, checked after the password has
  * verified. It mirrors the check createSession makes: an account without the
  * factor passes, a valid trusted-device token passes, and otherwise a TOTP or
- * backup code is required. The rate limit is the one createSession uses, keyed
- * by the identifier, so a guessing run is capped the same way on both paths.
+ * backup code is required. A presented code counts against a limit keyed by
+ * the account's DID and the client address, so a guessing run is capped.
  */
 metalbear_oauth_factor_result
 verify_oauth_second_factor(void *ctx, const char *identifier,
-                           const char *factor_token,
+                           const char *client_ip, const char *factor_token,
                            const char *trusted_device_token) {
     metalbear_server *server = ctx;
     if (!server || !identifier || !identifier[0])
@@ -79,15 +79,23 @@ verify_oauth_second_factor(void *ctx, const char *identifier,
         metalbear_totp_trusted_device_valid(server, acct, trusted_device_token))
         return METALBEAR_OAUTH_FACTOR_OK;
 
+    /* Asking for a code guesses nothing, so only a presented code is counted.
+     */
+    if (!factor_token || !factor_token[0])
+        return METALBEAR_OAUTH_FACTOR_REQUIRED;
+
+    /* Keyed by the resolved DID, not the identifier as typed: a handle and a
+     * DID for one account then share one budget. */
+    char key[320];
+    snprintf(key, sizeof(key), "%s-%s", acct->did,
+             client_ip ? client_ip : "unknown");
     unsigned int retry_after = 0;
-    if (wf_rate_limiter_consume(server->rl_create_session_5min, identifier, 1,
+    if (wf_rate_limiter_consume(server->rl_create_session_5min, key, 1,
                                 &retry_after) != WF_OK ||
-        wf_rate_limiter_consume(server->rl_create_session_day, identifier, 1,
+        wf_rate_limiter_consume(server->rl_create_session_day, key, 1,
                                 &retry_after) != WF_OK)
         return METALBEAR_OAUTH_FACTOR_LIMITED;
 
-    if (!factor_token || !factor_token[0])
-        return METALBEAR_OAUTH_FACTOR_REQUIRED;
     bool accepted = false;
     if (metalbear_totp_check_login_token(server, acct, factor_token,
                                          &accepted) != WF_OK ||
