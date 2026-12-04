@@ -9,7 +9,7 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Fixed
 
-- I re-released 0.68.1 as 0.68.2. The 0.68.1 release pipeline hung while building the Debian and dev images, so 0.68.1 has no release page. 0.68.2 carries the same code: the device sign-in password limit from #339, and the login redirect and consent link fixes from #342. ([#340](https://github.com/ewanc26/metalbear/pull/340))
+- I re-released 0.68.1 as 0.68.2. The 0.68.1 release pipeline hung while building the Debian and dev images, so 0.68.1 has no release page. 0.68.2 carries the same code: the device sign-in password limit from #339, and the login redirect and consent link fixes from #342. ([#345](https://github.com/ewanc26/metalbear/pull/345))
 
 ## [0.68.1] - 2026-12-04
 
