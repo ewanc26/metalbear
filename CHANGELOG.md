@@ -13,6 +13,7 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Fixed
 
+- A two-factor sign-in through `createSession` used up the sign-in rate budget twice per attempt, so an account could be locked out after half as many attempts as it should be. Each attempt now costs one point. ([#333](https://github.com/ewanc26/metalbear/pull/333))
 - The sign-in page now sends your two-factor code to the OAuth device sign-in as well, so two-factor accounts can finish an OAuth approval from the browser. ([#327](https://github.com/ewanc26/metalbear/pull/327))
 
 ### Changed

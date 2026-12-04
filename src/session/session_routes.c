@@ -174,21 +174,9 @@ wf_status create_session(void *ctx, const wf_xrpc_request *request,
                        metalbear_totp_trusted_device_valid(server, acct,
                                                            device->valuestring);
         if (!trusted) {
-            const cJSON *identifier = request->params
-                                          ? cJSON_GetObjectItemCaseSensitive(
-                                                request->params, "identifier")
-                                          : NULL;
-            const char *id_str =
-                cJSON_IsString(identifier) ? identifier->valuestring : "";
-            char key[320];
-            snprintf(key, sizeof(key), "%s-%s", id_str,
-                     request->client_ip ? request->client_ip : "unknown");
-            if (!check_endpoint_rate_limit(server->rl_create_session_day,
-                                           server->rl_create_session_5min, key,
-                                           1, response)) {
-                free(app_password_name);
-                return WF_OK;
-            }
+            /* The attempt was already charged to the identifier+IP budget at
+             * the top of this function; charging it again here would make
+             * every two-factor attempt cost two points. */
             const cJSON *token = request->params
                                      ? cJSON_GetObjectItemCaseSensitive(
                                            request->params, "authFactorToken")
