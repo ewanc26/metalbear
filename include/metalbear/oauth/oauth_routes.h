@@ -37,13 +37,17 @@ typedef int (*metalbear_oauth_subject_resolver)(void *ctx, const char *hint,
 /*
  * Verify an account password (never an app password — see the note on
  * /oauth/signin in oauth_routes.c for why) and resolve the account's DID.
- * Writes it into `out` and returns 1 on success, 0 on any failure: unknown
- * identifier, wrong password, or a credential that verified but was an app
- * password rather than the account's own.
+ * `client_ip` is the caller's address, for the password budget.
+ * Writes the DID into `out` and returns 1 on success. Returns 0 on any
+ * failure: unknown identifier, wrong password, or a credential that verified
+ * but was an app password rather than the account's own. Returns -1 when the
+ * identifier+address password budget is spent, and the password is not
+ * checked at all.
  */
 typedef int (*metalbear_oauth_credential_verifier)(void *ctx,
                                                    const char *identifier,
                                                    const char *password,
+                                                   const char *client_ip,
                                                    char *out, size_t out_len);
 
 /* What the second-factor check decided for a /oauth/signin attempt. */

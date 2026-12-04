@@ -1608,10 +1608,18 @@ static wf_status oauth_signin(void *ctx, const wf_xrpc_request *req,
     }
 
     char subject[256];
-    if (!rctx->verify_credential ||
-        !rctx->verify_credential(rctx->resolver_ctx, identifier->valuestring,
-                                 password->valuestring, subject,
-                                 sizeof(subject))) {
+    int verified = rctx->verify_credential
+                       ? rctx->verify_credential(
+                             rctx->resolver_ctx, identifier->valuestring,
+                             password->valuestring, req->client_ip, subject,
+                             sizeof(subject))
+                       : 0;
+    if (verified < 0) {
+        wf_xrpc_response_set_error(resp, 429, "RateLimitExceeded",
+                                   "Too many attempts; try again later");
+        return WF_OK;
+    }
+    if (verified == 0) {
         /* Timing here is not constant, unlike com.atproto.server.createSession
          * (which pads to 350ms). This endpoint is reached by a human typing
          * into a form, not scriptable at a rate where that matters, and

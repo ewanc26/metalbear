@@ -17,7 +17,8 @@ extern "C" {
 int resolve_oauth_subject(void *ctx, const char *hint, char *out,
                           size_t out_len);
 int verify_oauth_credential(void *ctx, const char *identifier,
-                            const char *password, char *out, size_t out_len);
+                            const char *password, const char *client_ip,
+                            char *out, size_t out_len);
 metalbear_oauth_factor_result
 verify_oauth_second_factor(void *ctx, const char *identifier,
                            const char *client_ip, const char *factor_token,

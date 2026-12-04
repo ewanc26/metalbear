@@ -149,10 +149,12 @@ no_op_second_factor(void *ctx, const char *identifier, const char *client_ip,
 }
 
 static int no_op_verifier(void *ctx, const char *identifier,
-                          const char *password, char *out, size_t out_len) {
+                          const char *password, const char *client_ip,
+                          char *out, size_t out_len) {
     (void)ctx;
     (void)identifier;
     (void)password;
+    (void)client_ip;
     (void)out;
     (void)out_len;
     return 0;

@@ -40,11 +40,25 @@ int resolve_oauth_subject(void *ctx, const char *hint, char *out,
  * metalbear_account_verify_credential accepted.
  */
 int verify_oauth_credential(void *ctx, const char *identifier,
-                            const char *password, char *out, size_t out_len) {
+                            const char *password, const char *client_ip,
+                            char *out, size_t out_len) {
     metalbear_server *server = ctx;
     if (!server || !identifier || !identifier[0] || !password || !out ||
         out_len == 0)
         return 0;
+    /* Every password attempt is charged to the same identifier+address budget
+     * createSession uses, before any password is hashed, so a guesser cannot
+     * run scrypt at unlimited rate against /oauth/signin. Charged once, on
+     * both tiers, as createSession does. */
+    char key[320];
+    snprintf(key, sizeof(key), "%s-%s", identifier,
+             client_ip ? client_ip : "unknown");
+    unsigned int retry_after = 0;
+    if (wf_rate_limiter_consume(server->rl_create_session_5min, key, 1,
+                                &retry_after) != WF_OK ||
+        wf_rate_limiter_consume(server->rl_create_session_day, key, 1,
+                                &retry_after) != WF_OK)
+        return -1;
     metalbear_account_context *acct =
         context_for_identifier(server, identifier);
     if (!acct || !acct->did || !acct->did[0]) return 0;

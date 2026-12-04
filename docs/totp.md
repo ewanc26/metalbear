@@ -53,9 +53,15 @@ lexicon is not checked here.
 the same factor as `createSession`: a correct password alone is refused, and it
 accepts `authFactorToken` (a TOTP or backup code) and `trusted_device_token`
 the same way. It answers `401 AuthFactorTokenRequired` when a code is needed or
-wrong. A presented code is counted against a limit keyed on the account's DID
-and the client address, which is separate from the `createSession` limit, so a
-handle and a DID for one account share one budget on this route.
+wrong.
+
+Every password attempt on this route is counted first, against the same
+identifier-and-address budget `createSession` uses, so guessing a password is
+rate-limited whether or not the account has two-factor login. When the budget is
+spent, the route answers `429 RateLimitExceeded` without checking the password.
+A presented code is then counted against a second limit keyed on the account's
+DID and the client address, which is separate from the `createSession` limit, so
+a handle and a DID for one account share one budget on this route.
 
 ## Storage
 
