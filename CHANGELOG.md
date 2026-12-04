@@ -7,9 +7,13 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
-### Security
+### Added
 
-- I stopped using a clock value as the DNS query ID for RFC 2136 handle updates and lookups. The ID now comes from the same random source as everything else, and if that fails the query is refused rather than sent with a guessable ID. ([#317](https://github.com/ewanc26/metalbear/issues/317))
+- The account pages now cover everything the server can do for you, without the API: two-factor login (turn it on, back up codes, turn it off, trusted browsers), handle and DID with verification and your own domain, your repository, media and app preferences as downloads, importing a repository, and personal spaces. The sign-in form asks for a two-factor code when the account needs one. See `docs/totp.md` and `docs/spaces.md`.
+
+### Changed
+
+- The account pages share one layout and one set of styles, so they look the same and load less code. Handle changes moved from Security to Handle & identity.
 
 ## [0.67.0] - 2026-12-01
 

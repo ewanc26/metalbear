@@ -192,3 +192,9 @@ feature.
 The server key is set with `METALBEAR_TOTP_KEY_FILE` (or `totp.key_file`). It defaults to `totp.key` in the data directory. If the key cannot be loaded, two-factor logins are refused, which fails closed. Scheduled backups leave `totp.key` out.
 
 Trusted-device lifetime is `totp.trusted_device_seconds` (or `METALBEAR_TRUSTED_DEVICE_SECONDS`), defaulting to 30 days. It is a lifetime, not a sliding window: using a device does not extend it.
+
+## Web interface
+
+The account pages at `/account/two-factor` turn the factor on and off, show backup codes once, and list and revoke trusted browsers. The sign-in form asks for a code when the server says `AuthFactorTokenRequired`, and offers "trust this browser", which keeps the token in this browser's local storage.
+
+The OAuth sign-in form (`/oauth/signin`) does not yet check the second factor. That is a known gap, tracked privately, and it is separate from the web account pages.
