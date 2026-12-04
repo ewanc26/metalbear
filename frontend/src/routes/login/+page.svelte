@@ -63,10 +63,11 @@
 		loading = true;
 		const id = identifier.trim().toLowerCase();
 		try {
-			const session = await createSession(identifier, password, {
+			const factors = {
 				authFactorToken: needsCode ? code.replace(/\s+/g, '') : undefined,
 				trustedDeviceToken: needsCode ? undefined : trustedTokens()[id]
-			});
+			};
+			const session = await createSession(identifier, password, factors);
 			if (session.trustedDeviceToken && trustDevice) rememberDevice(id, session.trustedDeviceToken);
 			/*
 			 * Establish a device session on every password login, not just for
@@ -74,7 +75,7 @@
 			 * one however the user got there. It runs only after createSession
 			 * has accepted the password and any second factor.
 			 */
-			await signInDevice(identifier, password);
+			await signInDevice(identifier, password, factors);
 			auth.login(toSession(session));
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- redirect target comes from the OAuth consent flow
 			goto(redirectTo);

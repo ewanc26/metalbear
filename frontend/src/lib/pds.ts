@@ -552,16 +552,20 @@ export function createSession(
  * call this too, or the "Approve" step has nothing to check and the flow
  * cannot complete.
  */
-export async function signInDevice(identifier: string, password: string): Promise<{ did: string }> {
+/* The device session needs the same second factor as createSession: a
+ * two-factor account gets AuthFactorTokenRequired here too, and the factors
+ * are passed through exactly as the password login sends them. */
+export async function signInDevice(
+	identifier: string,
+	password: string,
+	factors: LoginFactors = {}
+): Promise<{ did: string }> {
 	const res = await fetch(new URL('/oauth/signin', window.location.origin), {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', accept: 'application/json' },
-		body: JSON.stringify({ identifier, password })
+		body: JSON.stringify({ identifier, password, ...factors })
 	});
-	if (!res.ok) {
-		const body = (await res.json().catch(() => null)) as { message?: string } | null;
-		throw new Error(body?.message ?? `oauth/signin: ${res.status}`);
-	}
+	if (!res.ok) throw await toError('oauth/signin', res);
 	return res.json() as Promise<{ did: string }>;
 }
 
