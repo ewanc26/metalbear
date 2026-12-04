@@ -135,6 +135,17 @@ static int no_op_resolver(void *ctx, const char *hint, char *out,
     return 0;
 }
 
+/* Routes need a second-factor check; these tests have no account with one. */
+static metalbear_oauth_factor_result
+no_op_second_factor(void *ctx, const char *identifier, const char *factor_token,
+                    const char *trusted_device_token) {
+    (void)ctx;
+    (void)identifier;
+    (void)factor_token;
+    (void)trusted_device_token;
+    return METALBEAR_OAUTH_FACTOR_OK;
+}
+
 static int no_op_verifier(void *ctx, const char *identifier,
                           const char *password, char *out, size_t out_len) {
     (void)ctx;
@@ -171,7 +182,7 @@ static int run(void) {
     }
     WF_CHECK(metalbear_oauth_routes_register(
                  server, store, "https://pds.example.com", NULL, no_op_resolver,
-                 no_op_verifier, NULL) == WF_OK);
+                 no_op_verifier, no_op_second_factor, NULL) == WF_OK);
 
     uint16_t port = wf_xrpc_server_port(server);
     unsigned char *body = NULL;

@@ -47,6 +47,7 @@ typedef struct oauth_route_ctx {
     char *public_url;
     metalbear_oauth_subject_resolver resolve_subject;
     metalbear_oauth_credential_verifier verify_credential;
+    metalbear_oauth_second_factor_check verify_second_factor;
     void *resolver_ctx;
 } oauth_route_ctx;
 
@@ -1621,6 +1622,35 @@ static wf_status oauth_signin(void *ctx, const wf_xrpc_request *req,
         return WF_OK;
     }
 
+    /* The password is right, which is not enough for an account with two-factor
+     * login on. Refused before any device session is issued. */
+    const cJSON *factor =
+        cJSON_GetObjectItemCaseSensitive(req->params, "authFactorToken");
+    const cJSON *device =
+        cJSON_GetObjectItemCaseSensitive(req->params, "trustedDeviceToken");
+    switch (rctx->verify_second_factor(
+        rctx->resolver_ctx, identifier->valuestring,
+        cJSON_IsString(factor) ? factor->valuestring : NULL,
+        cJSON_IsString(device) ? device->valuestring : NULL)) {
+        case METALBEAR_OAUTH_FACTOR_OK:
+            break;
+        case METALBEAR_OAUTH_FACTOR_REQUIRED:
+            wf_xrpc_response_set_error(
+                resp, 401, "AuthFactorTokenRequired",
+                "Two-factor authentication code required");
+            return WF_OK;
+        case METALBEAR_OAUTH_FACTOR_REJECTED:
+            wf_xrpc_response_set_error(
+                resp, 401, "AuthFactorTokenRequired",
+                "Invalid two-factor authentication code");
+            return WF_OK;
+        case METALBEAR_OAUTH_FACTOR_LIMITED:
+        default:
+            wf_xrpc_response_set_error(resp, 429, "RateLimitExceeded",
+                                       "Too many attempts; try again later");
+            return WF_OK;
+    }
+
     return finish_device_signin(rctx, req, resp, subject);
 }
 
@@ -2421,10 +2451,12 @@ wf_status metalbear_oauth_routes_register(
     wf_xrpc_server *server, metalbear_oauth_store *store,
     const char *public_url, const char *service_did,
     metalbear_oauth_subject_resolver resolve_subject,
-    metalbear_oauth_credential_verifier verify_credential, void *resolver_ctx) {
+    metalbear_oauth_credential_verifier verify_credential,
+    metalbear_oauth_second_factor_check verify_second_factor,
+    void *resolver_ctx) {
     (void)service_did;
 
-    if (!server || !store) return WF_ERR_INVALID_ARG;
+    if (!server || !store || !verify_second_factor) return WF_ERR_INVALID_ARG;
 
     oauth_route_ctx *ctx = calloc(1, sizeof(*ctx));
     if (!ctx) return WF_ERR_ALLOC;
@@ -2432,6 +2464,7 @@ wf_status metalbear_oauth_routes_register(
     ctx->public_url = public_url ? strdup(public_url) : NULL;
     ctx->resolve_subject = resolve_subject;
     ctx->verify_credential = verify_credential;
+    ctx->verify_second_factor = verify_second_factor;
     ctx->resolver_ctx = resolver_ctx;
 
     if (wf_xrpc_server_register_http_route(

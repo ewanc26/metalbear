@@ -434,6 +434,17 @@ static char *seed_refresh(metalbear_oauth_store *store, const char *client_id,
 /* Test                                                                */
 /* ------------------------------------------------------------------ */
 
+/* Routes need a second-factor check; these tests have no account with one. */
+static metalbear_oauth_factor_result
+no_op_second_factor(void *ctx, const char *identifier, const char *factor_token,
+                    const char *trusted_device_token) {
+    (void)ctx;
+    (void)identifier;
+    (void)factor_token;
+    (void)trusted_device_token;
+    return METALBEAR_OAUTH_FACTOR_OK;
+}
+
 static int run(void) {
     int failures_before = wf_test_fail_count;
 
@@ -510,7 +521,8 @@ static int run(void) {
         return wf_test_fail_count - failures_before;
     }
     WF_CHECK(metalbear_oauth_routes_register(server, store, ISSUER, NULL, NULL,
-                                             NULL, NULL) == WF_OK);
+                                             NULL, no_op_second_factor,
+                                             NULL) == WF_OK);
 
     uint16_t port = wf_xrpc_server_port(server);
 
