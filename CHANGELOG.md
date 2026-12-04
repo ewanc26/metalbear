@@ -11,6 +11,10 @@ into the next version's. Releases made before it existed are described only by t
 
 - The account pages now cover everything the server can do for you, without the API: two-factor login (turn it on, back up codes, turn it off, trusted browsers), handle and DID with verification and your own domain, your repository, media and app preferences as downloads, importing a repository, and personal spaces. The sign-in form asks for a two-factor code when the account needs one. See `docs/totp.md` and `docs/spaces.md`. ([#327](https://github.com/ewanc26/metalbear/pull/327))
 
+### Fixed
+
+- The sign-in page now sends your two-factor code to the OAuth device sign-in as well, so two-factor accounts can finish an OAuth approval from the browser. ([#327](https://github.com/ewanc26/metalbear/pull/327))
+
 ### Changed
 
 - The account pages share one layout and one set of styles, so they look the same and load less code. Handle changes moved from Security to Handle & identity. ([#327](https://github.com/ewanc26/metalbear/pull/327))
