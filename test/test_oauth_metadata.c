@@ -137,10 +137,12 @@ static int no_op_resolver(void *ctx, const char *hint, char *out,
 
 /* Routes need a second-factor check; these tests have no account with one. */
 static metalbear_oauth_factor_result
-no_op_second_factor(void *ctx, const char *identifier, const char *factor_token,
+no_op_second_factor(void *ctx, const char *identifier, const char *client_ip,
+                    const char *factor_token,
                     const char *trusted_device_token) {
     (void)ctx;
     (void)identifier;
+    (void)client_ip;
     (void)factor_token;
     (void)trusted_device_token;
     return METALBEAR_OAUTH_FACTOR_OK;

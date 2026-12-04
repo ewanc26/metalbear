@@ -47,6 +47,16 @@ lexicon is not checked here.
    passwords, keyed on identifier and client address, so the second factor cannot
    be guessed faster than the password could be.
 
+## Device sign-in
+
+`POST /oauth/signin` is the device-session route the web sign-in uses. It checks
+the same factor as `createSession`: a correct password alone is refused, and it
+accepts `authFactorToken` (a TOTP or backup code) and `trusted_device_token`
+the same way. It answers `401 AuthFactorTokenRequired` when a code is needed or
+wrong. A presented code is counted against a limit keyed on the account's DID
+and the client address, which is separate from the `createSession` limit, so a
+handle and a DID for one account share one budget on this route.
+
 ## Storage
 
 - `totp_secret(did, secret_ciphertext, active, last_step)`. The secret is
