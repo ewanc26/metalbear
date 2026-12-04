@@ -851,7 +851,7 @@ metalbear_server *metalbear_server_start(const metalbear_config *config) {
     if (metalbear_oauth_routes_register(
             server->xrpc, server->oauth, server->public_url,
             server->service_did, resolve_oauth_subject, verify_oauth_credential,
-            server) != WF_OK) {
+            verify_oauth_second_factor, server) != WF_OK) {
         LOG_ERROR("cannot register OAuth routes");
         goto fail;
     }

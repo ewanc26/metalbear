@@ -1,5 +1,6 @@
 #include "oauth_credentials.h"
 #include "../server_internal.h"
+#include "../twofactor/totp_routes.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -53,4 +54,44 @@ int verify_oauth_credential(void *ctx, const char *identifier,
     if (strlen(acct->did) >= out_len) return 0;
     snprintf(out, out_len, "%s", acct->did);
     return 1;
+}
+
+/*
+ * The second factor for /oauth/signin, checked after the password has
+ * verified. It mirrors the check createSession makes: an account without the
+ * factor passes, a valid trusted-device token passes, and otherwise a TOTP or
+ * backup code is required. The rate limit is the one createSession uses, keyed
+ * by the identifier, so a guessing run is capped the same way on both paths.
+ */
+metalbear_oauth_factor_result
+verify_oauth_second_factor(void *ctx, const char *identifier,
+                           const char *factor_token,
+                           const char *trusted_device_token) {
+    metalbear_server *server = ctx;
+    if (!server || !identifier || !identifier[0])
+        return METALBEAR_OAUTH_FACTOR_REJECTED;
+    metalbear_account_context *acct =
+        context_for_identifier(server, identifier);
+    if (!acct) return METALBEAR_OAUTH_FACTOR_REJECTED;
+    if (!metalbear_totp_login_required(server, acct))
+        return METALBEAR_OAUTH_FACTOR_OK;
+    if (trusted_device_token && trusted_device_token[0] &&
+        metalbear_totp_trusted_device_valid(server, acct, trusted_device_token))
+        return METALBEAR_OAUTH_FACTOR_OK;
+
+    unsigned int retry_after = 0;
+    if (wf_rate_limiter_consume(server->rl_create_session_5min, identifier, 1,
+                                &retry_after) != WF_OK ||
+        wf_rate_limiter_consume(server->rl_create_session_day, identifier, 1,
+                                &retry_after) != WF_OK)
+        return METALBEAR_OAUTH_FACTOR_LIMITED;
+
+    if (!factor_token || !factor_token[0])
+        return METALBEAR_OAUTH_FACTOR_REQUIRED;
+    bool accepted = false;
+    if (metalbear_totp_check_login_token(server, acct, factor_token,
+                                         &accepted) != WF_OK ||
+        !accepted)
+        return METALBEAR_OAUTH_FACTOR_REJECTED;
+    return METALBEAR_OAUTH_FACTOR_OK;
 }

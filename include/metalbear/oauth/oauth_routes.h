@@ -46,6 +46,25 @@ typedef int (*metalbear_oauth_credential_verifier)(void *ctx,
                                                    const char *password,
                                                    char *out, size_t out_len);
 
+/* What the second-factor check decided for a /oauth/signin attempt. */
+typedef enum metalbear_oauth_factor_result {
+    METALBEAR_OAUTH_FACTOR_OK = 0,   /* no factor needed, or it checked out */
+    METALBEAR_OAUTH_FACTOR_REQUIRED, /* the account has a factor; none given */
+    METALBEAR_OAUTH_FACTOR_REJECTED, /* the factor given was wrong or spent */
+    METALBEAR_OAUTH_FACTOR_LIMITED   /* too many attempts; try later */
+} metalbear_oauth_factor_result;
+
+/*
+ * Checks the second factor for an account whose password has already
+ * verified. `factor_token` is a TOTP code or backup code, and
+ * `trusted_device_token` skips the factor when still valid; either may be
+ * NULL. Without this check a password alone would issue a device session for
+ * an account with two-factor login on.
+ */
+typedef metalbear_oauth_factor_result (*metalbear_oauth_second_factor_check)(
+    void *ctx, const char *identifier, const char *factor_token,
+    const char *trusted_device_token);
+
 /*
  * `resolve_subject` names which account an authorization is for. It is
  * required: with no privileged account there is no default identity to issue
@@ -55,13 +74,17 @@ typedef int (*metalbear_oauth_credential_verifier)(void *ctx,
  * without it, the endpoint would have no way to confirm that the browser
  * asking for a code actually controls the account named by `login_hint`,
  * and login_hint is not a secret — it is the same handle anyone can look up.
- * Both callbacks receive `resolver_ctx`.
+ * `verify_second_factor` is required for the same reason: a password that
+ * verifies must still pass the account's second factor before /oauth/signin
+ * issues a device session. All three callbacks receive `resolver_ctx`.
  */
 wf_status metalbear_oauth_routes_register(
     wf_xrpc_server *server, metalbear_oauth_store *store,
     const char *public_url, const char *service_did,
     metalbear_oauth_subject_resolver resolve_subject,
-    metalbear_oauth_credential_verifier verify_credential, void *resolver_ctx);
+    metalbear_oauth_credential_verifier verify_credential,
+    metalbear_oauth_second_factor_check verify_second_factor,
+    void *resolver_ctx);
 
 #ifdef __cplusplus
 }
