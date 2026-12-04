@@ -460,6 +460,19 @@ int main(void) {
           200);
     free(session);
 
+    /* Device sign-in password guessing is budgeted per identifier and address,
+     * like createSession. A fresh account so no earlier attempt counts. Thirty
+     * wrong passwords are refused as wrong; the next attempt is limited, and
+     * the right password is limited too, so guessing cannot continue. */
+    char *carol = create_account(client, "carol.example.com", "carolsecret");
+    CHECK(carol != NULL);
+    if (carol) free(carol);
+    for (int i = 0; i < 30; i++)
+        CHECK(oauth_signin(base, "carol.example.com", "wrongpass", NULL) ==
+              401);
+    CHECK(oauth_signin(base, "carol.example.com", "wrongpass", NULL) == 429);
+    CHECK(oauth_signin(base, "carol.example.com", "carolsecret", NULL) == 429);
+
 done:
     free(token);
     wf_xrpc_client_free(client);
