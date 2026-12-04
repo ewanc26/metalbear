@@ -177,6 +177,32 @@ static long call(wf_xrpc_client *client, const char *nsid, const char *body,
     return status;
 }
 
+/* Posts a password (and optionally a factor) to /oauth/signin, the device-
+ * session route the web sign-in uses. Returns the status. */
+static long oauth_signin(const char *base, const char *identifier,
+                         const char *password, const char *factor) {
+    wf_xrpc_client *client = wf_xrpc_client_new(base);
+    if (!client) return -1;
+    char url[256];
+    snprintf(url, sizeof(url), "%s/oauth/signin", base);
+    char body[512];
+    if (factor)
+        snprintf(body, sizeof(body),
+                 "{\"identifier\":\"%s\",\"password\":\"%s\","
+                 "\"authFactorToken\":\"%s\"}",
+                 identifier, password, factor);
+    else
+        snprintf(body, sizeof(body),
+                 "{\"identifier\":\"%s\",\"password\":\"%s\"}", identifier,
+                 password);
+    wf_response response = {0};
+    wf_http_post(client, url, "application/json", body, NULL, 0, &response);
+    long status = response.status;
+    wf_response_free(&response);
+    wf_xrpc_client_free(client);
+    return status;
+}
+
 int main(void) {
     char directory[] = "/tmp/metalbear-totp-login-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
@@ -405,6 +431,19 @@ int main(void) {
     CHECK(fresh != NULL);
     wf_xrpc_client_set_auth(client, fresh);
     free(fresh);
+
+    /* The device-session route must check the factor as well. A correct
+     * password alone is refused, a wrong code is refused, and a backup code
+     * works once. The main account password is what this route accepts. */
+    CHECK(oauth_signin(base, "alice.example.com", "newsecret", NULL) == 401);
+    CHECK(oauth_signin(base, "alice.example.com", "newsecret", "000000") ==
+          401);
+    CHECK(oauth_signin(base, "alice.example.com", "wrongpass", backup[7]) ==
+          401);
+    CHECK(oauth_signin(base, "alice.example.com", "newsecret", backup[7]) ==
+          200);
+    CHECK(oauth_signin(base, "alice.example.com", "newsecret", backup[7]) ==
+          401);
 
     /* Disable needs the password and a current code. A wrong password is
      * refused. */
