@@ -7,6 +7,8 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-12-04
+
 ### Security
 
 - I closed a gap in device sign-in: `/oauth/signin` checked passwords with no rate limit, so a password could be guessed at full speed. Each password attempt there now draws on the same budget as `createSession`, and once it is spent the route answers 429 without checking the password. See `docs/totp.md`. ([#339](https://github.com/ewanc26/metalbear/pull/339))
