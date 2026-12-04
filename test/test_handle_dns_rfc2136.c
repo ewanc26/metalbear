@@ -410,6 +410,41 @@ static void test_a_refused_update_is_a_failure(void) {
     metalbear_handle_dns_free(dns);
 }
 
+static int failing_rand(unsigned char *buf, int len) {
+    (void)buf;
+    (void)len;
+    return 0;
+}
+
+/*
+ * With no randomness there is no safe query ID, so both the read and the write
+ * must refuse before anything reaches the wire. Sending a clock-derived ID
+ * here is what made a spoofed reply forgeable, so "nothing was sent" is the
+ * assertion that matters. Restoring the real source then has to work again.
+ */
+static void test_randomness_failure_refuses_the_query(void) {
+    reset();
+    metalbear_handle_dns *dns = open_publisher();
+    if (!dns) return;
+
+    metalbear_rfc2136_set_rand_for_test(failing_rand);
+    CHECK(metalbear_handle_dns_publish(dns, "gina.example.com",
+                                       "did:plc:gina") != WF_OK);
+    CHECK(strstr(metalbear_handle_dns_last_error(dns), "randomness") != NULL);
+    CHECK(ns.served == 0);
+    CHECK(!ns.is_update);
+
+    CHECK(metalbear_handle_dns_retract(dns, "gina.example.com") != WF_OK);
+    CHECK(ns.served == 0);
+
+    metalbear_rfc2136_set_rand_for_test(NULL);
+    CHECK(metalbear_handle_dns_publish(dns, "gina.example.com",
+                                       "did:plc:gina") == WF_OK);
+    CHECK(ns.served == 2);
+    CHECK(ns.tsig_verified);
+    metalbear_handle_dns_free(dns);
+}
+
 /*
  * rfc2136 without a server has nowhere to send an update, and a key that is
  * not `name:secret` cannot be used to sign one. Both are refused at open
@@ -445,6 +480,7 @@ int main(void) {
     test_retract_deletes_the_rrset();
     test_retract_of_an_absent_record_sends_no_update();
     test_a_refused_update_is_a_failure();
+    test_randomness_failure_refuses_the_query();
 
     close(ns.listen_fd);
     if (failures) {

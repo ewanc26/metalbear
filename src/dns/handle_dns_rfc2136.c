@@ -28,6 +28,7 @@
 
 #include <openssl/hmac.h>
 #include <openssl/evp.h>
+#include <openssl/rand.h>
 
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -324,15 +325,24 @@ static const char *rcode_name(unsigned rcode) {
 /* Public operations                                                   */
 /* ------------------------------------------------------------------ */
 
-static unsigned random_id(void) {
+/* The random source for query IDs. Tests replace it to make randomness fail. */
+static metalbear_rfc2136_rand_fn rand_source = RAND_bytes;
+
+void metalbear_rfc2136_set_rand_for_test(metalbear_rfc2136_rand_fn fn) {
+    rand_source = fn ? fn : RAND_bytes;
+}
+
+/*
+ * The query ID is the one field a spoofed reply has to match, so it must not
+ * be predictable. When the CSPRNG fails there is no safe ID to send, and the
+ * caller refuses the query: a clock value would look like an ID and be
+ * guessable.
+ */
+static bool random_id(unsigned *out) {
     unsigned char bytes[2];
-    FILE *urandom = fopen("/dev/urandom", "rb");
-    if (urandom && fread(bytes, 1, 2, urandom) == 2) {
-        fclose(urandom);
-        return (unsigned)((bytes[0] << 8) | bytes[1]);
-    }
-    if (urandom) fclose(urandom);
-    return (unsigned)(time(NULL) & 0xffff);
+    if (rand_source(bytes, sizeof(bytes)) != 1) return false;
+    *out = (unsigned)((bytes[0] << 8) | bytes[1]);
+    return true;
 }
 
 wf_status metalbear_rfc2136_query_txt(const metalbear_rfc2136_config *config,
@@ -342,8 +352,12 @@ wf_status metalbear_rfc2136_query_txt(const metalbear_rfc2136_config *config,
     *out_found = false;
     if (out_len) out[0] = '\0';
 
+    unsigned id = 0;
+    if (!random_id(&id)) {
+        snprintf(error, error_len, "no randomness for the DNS query ID");
+        return WF_ERR_CRYPTO;
+    }
     msg m = {0};
-    unsigned id = random_id();
     put_u16(&m, id);
     put_u16(&m, 0x0100); /* standard query, recursion desired off
                           * for an authoritative server; RD is
@@ -437,8 +451,12 @@ wf_status metalbear_rfc2136_query_txt(const metalbear_rfc2136_config *config,
 wf_status metalbear_rfc2136_update_txt(const metalbear_rfc2136_config *config,
                                        const char *name, const char *value,
                                        int ttl, char *error, size_t error_len) {
+    unsigned id = 0;
+    if (!random_id(&id)) {
+        snprintf(error, error_len, "no randomness for the DNS query ID");
+        return WF_ERR_CRYPTO;
+    }
     msg m = {0};
-    unsigned id = random_id();
     put_u16(&m, id);
     /* Opcode 5 (UPDATE) in bits 11-14 of the flags word. */
     put_u16(&m, DNS_OPCODE_UPDATE << 11);

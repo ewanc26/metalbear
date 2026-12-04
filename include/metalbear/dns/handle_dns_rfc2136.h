@@ -56,6 +56,13 @@ wf_status metalbear_rfc2136_update_txt(const metalbear_rfc2136_config *config,
                                        const char *name, const char *value,
                                        int ttl, char *error, size_t error_len);
 
+/*
+ * Test seam: the source of DNS query IDs, with the RAND_bytes signature. Pass
+ * NULL to restore RAND_bytes. Production code never calls this.
+ */
+typedef int (*metalbear_rfc2136_rand_fn)(unsigned char *buf, int len);
+void metalbear_rfc2136_set_rand_for_test(metalbear_rfc2136_rand_fn fn);
+
 #ifdef __cplusplus
 }
 #endif
