@@ -219,9 +219,7 @@
 		<h1 class="text-2xl font-semibold text-white">Admin</h1>
 		<div class="flex items-center gap-5">
 			{#if operator?.registration?.mode && operator.registration.mode !== 'closed'}
-				<a href={resolve('/signup')} class="text-sm text-emerald-500 hover:text-emerald-400">
-					Signup
-				</a>
+				<a href={resolve('/signup')} class="link text-sm"> Signup </a>
 			{/if}
 			{#if password}
 				<button onclick={handleLogout} class="text-sm text-slate-500 hover:text-slate-300">
@@ -232,10 +230,8 @@
 	</div>
 
 	{#if !password}
-		<section class="mx-auto max-w-sm rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">
-				Admin sign in
-			</h2>
+		<section class="card mx-auto max-w-sm">
+			<h2 class="card-title mb-4">Admin sign in</h2>
 			<form onsubmit={handleLogin} class="flex flex-col gap-4">
 				<input
 					type="password"
@@ -243,51 +239,37 @@
 					placeholder="Admin password"
 					required
 					autocomplete="current-password"
-					class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input w-full px-4 py-2.5"
 				/>
 				{#if loginError}
-					<p
-						class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-					>
+					<p class="alert-error">
 						{loginError}
 					</p>
 				{/if}
-				<button
-					type="submit"
-					disabled={loginPending || !loginPassword}
-					class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-				>
+				<button type="submit" disabled={loginPending || !loginPassword} class="btn-primary py-2.5">
 					{loginPending ? 'Signing in…' : 'Sign in'}
 				</button>
 			</form>
 		</section>
 	{:else}
 		<!-- Account lookup -->
-		<section class="mb-8 rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">
-				Account lookup
-			</h2>
+		<section class="card mb-8">
+			<h2 class="card-title mb-4">Account lookup</h2>
 			<form onsubmit={handleLookup} class="flex gap-3">
 				<input
 					type="text"
 					bind:value={lookupInput}
 					placeholder="did:plc:… or handle"
 					required
-					class="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input flex-1 px-4 py-2"
 				/>
-				<button
-					type="submit"
-					disabled={lookupPending || !lookupInput}
-					class="shrink-0 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-				>
+				<button type="submit" disabled={lookupPending || !lookupInput} class="btn-primary shrink-0">
 					{lookupPending ? 'Looking up…' : 'Look up'}
 				</button>
 			</form>
 
 			{#if lookupError}
-				<p
-					class="mt-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error mt-4">
 					{lookupError}
 				</p>
 			{/if}
@@ -356,9 +338,7 @@
 					</div>
 
 					{#if actionError}
-						<p
-							class="mt-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-						>
+						<p class="alert-error mt-4">
 							{actionError}
 						</p>
 					{/if}
@@ -367,23 +347,17 @@
 		</section>
 
 		<!-- Accounts (browse) -->
-		<section class="mb-8 rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">Accounts</h2>
+		<section class="card mb-8">
+			<h2 class="card-title mb-4">Accounts</h2>
 
 			{#if reposError}
-				<p
-					class="mb-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error mb-4">
 					{reposError}
 				</p>
 			{/if}
 
 			{#if !reposLoaded}
-				<button
-					onclick={() => loadRepos()}
-					disabled={reposLoading}
-					class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-600 hover:text-white disabled:opacity-50"
-				>
+				<button onclick={() => loadRepos()} disabled={reposLoading} class="btn">
 					{reposLoading ? 'Loading…' : 'Browse accounts'}
 				</button>
 			{:else if repos.length === 0}
@@ -391,7 +365,7 @@
 			{:else}
 				<ul class="divide-y divide-slate-800">
 					{#each repos as r (r.did)}
-						<li class="flex items-center justify-between gap-4 py-3">
+						<li class="list-row">
 							<div class="min-w-0">
 								<code class="text-sm break-all text-slate-200">{r.did}</code>
 								<div class="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
@@ -405,10 +379,7 @@
 								>
 									Browse →
 								</a>
-								<button
-									onclick={() => handleBrowseLookup(r.did)}
-									class="text-sm text-emerald-500 hover:text-emerald-400"
-								>
+								<button onclick={() => handleBrowseLookup(r.did)} class="link text-sm">
 									Look up →
 								</button>
 							</div>
@@ -417,11 +388,7 @@
 				</ul>
 
 				{#if reposCursor}
-					<button
-						onclick={() => loadRepos(reposCursor)}
-						disabled={reposLoading}
-						class="mt-4 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-600 hover:text-white disabled:opacity-50"
-					>
+					<button onclick={() => loadRepos(reposCursor)} disabled={reposLoading} class="btn mt-4">
 						{reposLoading ? 'Loading…' : 'Load more'}
 					</button>
 				{/if}
@@ -429,17 +396,13 @@
 		</section>
 
 		<!-- Invite codes -->
-		<section class="mb-8 rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">
-				Invite codes
-			</h2>
+		<section class="card mb-8">
+			<h2 class="card-title mb-4">Invite codes</h2>
 
 			<InviteCodeCreate onCreated={loadInviteCodes} />
 
 			{#if codesError}
-				<p
-					class="mb-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error mb-4">
 					{codesError}
 				</p>
 			{/if}
@@ -451,7 +414,7 @@
 			{:else}
 				<ul class="divide-y divide-slate-800">
 					{#each codes as c (c.code)}
-						<li class="flex items-center justify-between gap-4 py-3">
+						<li class="list-row">
 							<div>
 								<code class="text-sm text-slate-200">{c.code}</code>
 								<div class="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
@@ -482,7 +445,7 @@
 					<button
 						onclick={() => loadInviteCodes(codesCursor)}
 						disabled={codesLoading}
-						class="mt-4 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-600 hover:text-white disabled:opacity-50"
+						class="btn mt-4"
 					>
 						{codesLoading ? 'Loading…' : 'Load more'}
 					</button>
@@ -491,10 +454,8 @@
 		</section>
 
 		<!-- Request crawl -->
-		<section class="rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">
-				Request crawl
-			</h2>
+		<section class="card">
+			<h2 class="card-title mb-4">Request crawl</h2>
 			<RequestCrawl />
 		</section>
 	{/if}

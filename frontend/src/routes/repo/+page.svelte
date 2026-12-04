@@ -219,7 +219,7 @@
 
 <main class="mx-auto max-w-5xl px-6 py-12">
 	<header class="mb-8">
-		<a class="text-sm text-emerald-500 hover:text-emerald-400" href={resolve('/')}>← Home</a>
+		<a class="link text-sm" href={resolve('/')}>← Home</a>
 		<h1 class="mt-3 text-3xl font-semibold tracking-tight text-white">Repo browser</h1>
 		<p class="mt-2 max-w-2xl text-sm text-slate-400">
 			Read-only view of public records on this server. Nothing here is authenticated; taken-down and
@@ -235,28 +235,20 @@
 			aria-label="Handle or DID"
 			class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:border-emerald-600 focus:outline-none"
 		/>
-		<button
-			type="submit"
-			disabled={searchPending}
-			class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
-		>
+		<button type="submit" disabled={searchPending} class="btn-primary">
 			{searchPending ? 'Resolving…' : 'Browse'}
 		</button>
 	</form>
 
 	{#if searchError}
-		<p
-			class="mb-6 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-		>
+		<p class="alert-error mb-6">
 			{searchError}
 		</p>
 	{/if}
 
 	{#if !did}
-		<section class="rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="text-sm font-semibold tracking-widest text-slate-500 uppercase">
-				Find a repository
-			</h2>
+		<section class="card">
+			<h2 class="card-title">Find a repository</h2>
 			<p class="mt-3 text-sm text-slate-400">
 				Enter a hosted handle or a DID above, or follow a “Browse repo” link from the admin lookup
 				page.
@@ -280,7 +272,7 @@
 			</button>
 		</section>
 	{:else if status}
-		<section class="mb-6 rounded-lg border border-slate-800 bg-slate-900/30 p-6">
+		<section class="card mb-6">
 			<dl class="grid gap-x-8 gap-y-3 sm:grid-cols-2">
 				<div>
 					<dt class="text-xs tracking-widest text-slate-500 uppercase">Handle</dt>
@@ -325,11 +317,11 @@
 		</nav>
 
 		{#if rkey && record}
-			<section class="rounded-lg border border-slate-800 bg-slate-900/30 p-6">
+			<section class="card">
 				<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 					<h2 class="text-lg font-semibold text-white">{rkey}</h2>
 					<a
-						class="text-sm text-emerald-500 hover:text-emerald-400"
+						class="link text-sm"
 						href={resolve(href({ collection, rkey: null, cursor, blobCursor: null }))}
 					>
 						← Back to records
@@ -361,7 +353,7 @@
 					)}</pre>
 			</section>
 		{:else if collection && records}
-			<section class="rounded-lg border border-slate-800 bg-slate-900/30 p-6">
+			<section class="card">
 				<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 					<h2 class="font-mono text-sm break-all text-white">{collection}</h2>
 					{#if commit}
@@ -375,7 +367,7 @@
 						{#each records.records as row (row.cid + row.uri)}
 							<li class="py-3">
 								<a
-									class="font-mono text-sm break-all text-emerald-500 hover:text-emerald-400"
+									class="link font-mono text-sm break-all"
 									href={resolve(
 										href({
 											collection,
@@ -404,8 +396,8 @@
 				{/if}
 			</section>
 		{:else if view === 'blobs' && blobs}
-			<section class="rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-				<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">Blobs</h2>
+			<section class="card">
+				<h2 class="card-title mb-4">Blobs</h2>
 				{#if blobs.cids.length === 0}
 					<p class="text-sm text-slate-500">No blobs stored for this repository.</p>
 				{:else}
@@ -422,10 +414,7 @@
 								<tr>
 									<td class="py-2 pr-4">
 										<!-- eslint-disable svelte/no-navigation-without-resolve -- blob URLs are constructed by the XRPC helper -->
-										<a
-											class="font-mono text-xs break-all text-emerald-500 hover:text-emerald-400"
-											href={blobUrl(did, blob.cid)}
-										>
+										<a class="link font-mono text-xs break-all" href={blobUrl(did, blob.cid)}>
 											{blob.cid}
 										</a>
 										<!-- eslint-enable svelte/no-navigation-without-resolve -->
@@ -449,18 +438,16 @@
 				{/if}
 			</section>
 		{:else}
-			<section class="rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-				<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">
-					Collections
-				</h2>
+			<section class="card">
+				<h2 class="card-title mb-4">Collections</h2>
 				{#if !description || description.collections.length === 0}
 					<p class="text-sm text-slate-500">This repository has no collections yet.</p>
 				{:else}
 					<ul class="divide-y divide-slate-800">
 						{#each description.collections as name (name)}
-							<li class="flex items-center justify-between gap-4 py-3">
+							<li class="list-row">
 								<a
-									class="font-mono text-sm break-all text-emerald-500 hover:text-emerald-400"
+									class="link font-mono text-sm break-all"
 									href={resolve(
 										href({ collection: name, rkey: null, cursor: null, blobCursor: null })
 									)}

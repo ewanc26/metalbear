@@ -231,7 +231,7 @@
 	{#if loadingInfo}
 		<p class="text-sm text-slate-400">Loading signup settings…</p>
 	{:else if infoError}
-		<p class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300">
+		<p class="alert-error">
 			{infoError}
 		</p>
 	{:else if mode === 'closed'}
@@ -239,9 +239,7 @@
 	{:else}
 		<form onsubmit={submit} class="flex flex-col gap-5">
 			<div>
-				<label for="handle-label" class="mb-1.5 block text-sm font-medium text-slate-300">
-					Handle
-				</label>
+				<label for="handle-label" class="label"> Handle </label>
 				<div class="flex items-stretch">
 					<input
 						id="handle-label"
@@ -300,7 +298,7 @@
 			</div>
 
 			<div>
-				<label for="email" class="mb-1.5 block text-sm font-medium text-slate-300">Email</label>
+				<label for="email" class="label">Email</label>
 				<input
 					id="email"
 					type="email"
@@ -309,14 +307,12 @@
 					required
 					autocomplete="email"
 					onblur={scheduleHandleCheck}
-					class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input w-full px-4 py-2.5"
 				/>
 			</div>
 
 			<div>
-				<label for="password" class="mb-1.5 block text-sm font-medium text-slate-300"
-					>Password</label
-				>
+				<label for="password" class="label">Password</label>
 				<div class="relative">
 					<input
 						id="password"
@@ -326,7 +322,7 @@
 						minlength="8"
 						required
 						autocomplete="new-password"
-						class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 pr-10 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+						class="input w-full px-4 py-2.5 pr-10"
 					/>
 					<button
 						type="button"
@@ -340,24 +336,20 @@
 
 			{#if inviteRequired}
 				<div>
-					<label for="invite-code" class="mb-1.5 block text-sm font-medium text-slate-300">
-						Invite code
-					</label>
+					<label for="invite-code" class="label"> Invite code </label>
 					<input
 						id="invite-code"
 						type="text"
 						bind:value={inviteCode}
 						placeholder="Invite code"
 						required
-						class="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 font-mono text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+						class="input w-full px-4 py-2.5 font-mono"
 					/>
 				</div>
 			{/if}
 
 			{#if error}
-				<p
-					class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error">
 					{error}
 				</p>
 			{/if}
@@ -365,7 +357,7 @@
 			<button
 				type="submit"
 				disabled={submitting || handleState === 'checking' || handleState === 'taken'}
-				class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+				class="btn-primary py-2.5"
 			>
 				{submitting ? 'Creating account…' : 'Create account'}
 			</button>
@@ -373,8 +365,6 @@
 	{/if}
 
 	<p class="mt-4 text-center text-sm text-slate-500">
-		<a href={resolve('/login')} class="text-emerald-500 hover:text-emerald-400">
-			Already have an account? Sign in
-		</a>
+		<a href={resolve('/login')} class="link"> Already have an account? Sign in </a>
 	</p>
 </AuthShell>

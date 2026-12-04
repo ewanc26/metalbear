@@ -78,17 +78,13 @@
 	</form>
 
 	{#if error}
-		<p
-			class="mt-3 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-		>
+		<p class="alert-error mt-3">
 			{error}
 		</p>
 	{/if}
 
 	{#if notice}
-		<div
-			class="mt-3 rounded-lg border border-emerald-900/60 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-300"
-		>
+		<div class="alert-ok mt-3">
 			<p>{notice}</p>
 			<p class="mt-1 text-xs text-emerald-400/80">Copy it now; it will not be shown again.</p>
 		</div>

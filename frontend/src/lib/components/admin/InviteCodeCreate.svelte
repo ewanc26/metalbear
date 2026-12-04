@@ -66,34 +66,21 @@
 		</label>
 		<label class="min-w-48 flex-1 flex-col gap-1 text-xs text-slate-500">
 			For DID (optional)
-			<input
-				type="text"
-				bind:value={forAccount}
-				placeholder="did:plc:…"
-				class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-			/>
+			<input type="text" bind:value={forAccount} placeholder="did:plc:…" class="input px-3 py-2" />
 		</label>
-		<button
-			type="submit"
-			disabled={pending}
-			class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-		>
+		<button type="submit" disabled={pending} class="btn-primary">
 			{pending ? 'Creating…' : 'Create codes'}
 		</button>
 	</div>
 
 	{#if error}
-		<p
-			class="mt-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-		>
+		<p class="alert-error mt-4">
 			{error}
 		</p>
 	{/if}
 
 	{#if created.length > 0}
-		<div
-			class="mt-4 rounded-lg border border-emerald-900/60 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-300"
-		>
+		<div class="alert-ok mt-4">
 			<p>Created {created.length} invite {created.length === 1 ? 'code' : 'codes'}:</p>
 			{#each created as code (code)}
 				<code class="mt-1 block font-mono break-all text-emerald-200">{code}</code>

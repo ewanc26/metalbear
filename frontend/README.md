@@ -1,42 +1,43 @@
-# sv
+# MetalBear frontend
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+The browser UI MetalBear serves at `/`: the status page, sign-in and sign-up, the
+OAuth consent screen, the account pages, the repo browser and the operator's
+admin page.
 
-## Creating a project
+It is a SvelteKit app built with `adapter-static`, so it prerenders to plain
+files. Nothing runs on the server but MetalBear itself: every dynamic part is
+fetched in the browser from the PDS's own XRPC endpoints, on the same origin.
+There are no runtime dependencies.
 
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
-```
-
-To recreate this project with the same configuration:
+## Develop
 
 ```sh
-# recreate this project
-npx sv@0.16.6 create --template minimal --types ts --add prettier eslint tailwindcss="plugins:typography" sveltekit-adapter="adapter:static" --no-download-check --install npm frontend
+npm ci
+npm run dev        # hot-reloading dev server
+npm run check      # svelte-check: types and Svelte diagnostics
+npm run lint       # prettier --check and eslint
+npm run build      # static output in build/
 ```
 
-## Developing
+`build/` is what the server serves. Point a running MetalBear at it with
+`METALBEAR_FRONTEND_DIR=frontend/build`.
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+## Layout
 
-```sh
-npm run dev
+- `src/lib/pds.ts`: the one client for the PDS. Every XRPC call goes through
+  `send()`, which keeps the server's error code and message and refreshes an
+  expired access token once.
+- `src/lib/ui.ts`, `src/lib/format.ts`, `src/lib/tar.ts`: small helpers shared by
+  the pages. `tar.ts` is a minimal writer for the media export.
+- `src/routes/account/+layout.svelte`: the account section nav. Add a page there
+  to make it reachable from every account page.
+- `src/routes/layout.css`: the shared look (`.card`, `.btn`, `.input`, `.alert-*`
+  and so on). Colours come from the `--mb-*` variables, so an operator's
+  branding reaches every page.
 
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
+## Style
 
-## Building
-
-To create a production version of your app:
-
-```sh
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+Dark by default, one accent colour, Tailwind v4 utilities plus the component
+classes in `layout.css`. Use the component classes rather than repeating long
+utility strings, and only use the emerald, red, amber, blue and sky shades the
+theme remaps, so operator branding keeps working.

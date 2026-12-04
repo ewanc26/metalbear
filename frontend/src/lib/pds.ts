@@ -241,61 +241,153 @@ function currentSession(): Session | null {
 	return val;
 }
 
-async function xrpc<T>(path: string, params?: Record<string, string>): Promise<T> {
-	const url = new URL(`/xrpc/${path}`, window.location.origin);
-	for (const [k, v] of Object.entries(params ?? {})) url.searchParams.set(k, v);
-	const res = await fetch(url, { headers: { accept: 'application/json' } });
-	if (!res.ok) throw new Error(`${path}: ${res.status}`);
-	return res.json() as Promise<T>;
+/** An XRPC failure with the protocol error code preserved. The message is
+ * the server's own explanation where it sent one, since that is what a person
+ * reading the form needs; the code is for callers that branch on it. */
+export class XrpcError extends Error {
+	readonly code: string;
+	readonly status: number;
+
+	constructor(path: string, status: number, code: string, message?: string) {
+		super(message || `${path}: ${status}${code ? ` ${code}` : ''}`);
+		this.name = 'XrpcError';
+		this.code = code;
+		this.status = status;
+	}
 }
 
-/* A GET query, but with the session's Bearer token attached -- for the
- * (growing) set of XRPC queries that require auth, where xrpc() (no
- * Authorization header at all) would just get a 401. */
-async function xrpcAuthed<T>(path: string, params?: Record<string, string>): Promise<T> {
-	const session = currentSession();
-	if (!session) throw new Error('Not authenticated');
+async function toError(path: string, res: Response): Promise<XrpcError> {
+	let code = '';
+	let message = '';
+	try {
+		const body = await res.json();
+		if (typeof body?.error === 'string') code = body.error;
+		if (typeof body?.message === 'string') message = body.message;
+	} catch {
+		/* A non-JSON error still carries its HTTP status. */
+	}
+	return new XrpcError(path, res.status, code, message);
+}
+
+interface SendOptions {
+	method?: 'GET' | 'POST';
+	params?: Record<string, string | string[] | undefined>;
+	/** JSON-encoded unless it is already a Blob. */
+	body?: unknown;
+	contentType?: string;
+	/** Attach the signed-in session's access token. */
+	authed?: boolean;
+	/** Return the Response itself, for CAR files and other binary bodies. */
+	raw?: boolean;
+}
+
+/* One refresh at a time: several requests failing together on an expired
+ * token should share a single refreshSession call, not race to rotate it. */
+let refreshing: Promise<boolean> | null = null;
+
+function refreshOnce(): Promise<boolean> {
+	refreshing ??= refreshSession()
+		.then((next) => {
+			auth.refresh(toSession(next));
+			return true;
+		})
+		.catch((err) => {
+			/* A refused refresh token means the session is over; a network
+			 * failure does not, so only the former signs the browser out. */
+			if (err instanceof XrpcError && (err.status === 400 || err.status === 401)) auth.logout();
+			return false;
+		})
+		.finally(() => (refreshing = null));
+	return refreshing;
+}
+
+/* What an expired access token looks like: the server answers a bare 401 or
+ * one of these codes. AuthFactorTokenRequired and the like are not here. */
+const TOKEN_ERRORS = new Set([
+	'',
+	'ExpiredToken',
+	'InvalidToken',
+	'AuthenticationRequired',
+	'AuthMissing'
+]);
+
+async function send<T>(path: string, opts: SendOptions = {}, retried = false): Promise<T> {
 	const url = new URL(`/xrpc/${path}`, window.location.origin);
-	for (const [k, v] of Object.entries(params ?? {})) url.searchParams.set(k, v);
-	const res = await fetch(url, {
-		headers: {
-			accept: 'application/json',
-			authorization: `Bearer ${session.accessJwt}`
+	for (const [k, v] of Object.entries(opts.params ?? {})) {
+		if (v === undefined) continue;
+		for (const one of Array.isArray(v) ? v : [v]) url.searchParams.append(k, one);
+	}
+	const headers: Record<string, string> = { accept: 'application/json' };
+	let body: BodyInit | undefined;
+	if (opts.body !== undefined) {
+		if (opts.body instanceof Blob) {
+			body = opts.body;
+			headers['content-type'] = opts.contentType || opts.body.type || 'application/octet-stream';
+		} else {
+			body = JSON.stringify(opts.body);
+			headers['content-type'] = 'application/json';
 		}
-	});
-	if (!res.ok) throw new Error(`${path}: ${res.status}`);
-	return res.json() as Promise<T>;
-}
-
-async function xrpcPost<T>(path: string, body: unknown): Promise<T> {
-	const session = currentSession();
-	const url = new URL(`/xrpc/${path}`, window.location.origin);
-	const headers: Record<string, string> = {
-		'content-type': 'application/json',
-		accept: 'application/json'
-	};
-	if (session) headers['authorization'] = `Bearer ${session.accessJwt}`;
+	}
+	const session = opts.authed ? currentSession() : null;
+	if (opts.authed) {
+		if (!session) throw new XrpcError(path, 401, 'AuthRequired', 'You are not signed in');
+		headers.authorization = `Bearer ${session.accessJwt}`;
+	}
 	const res = await fetch(url, {
-		method: 'POST',
+		method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
 		headers,
-		body: JSON.stringify(body)
+		body
 	});
-	if (!res.ok) throw new Error(`${path}: ${res.status}`);
-	return res.json() as Promise<T>;
+	if (!res.ok) {
+		const err = await toError(path, res);
+		if (
+			opts.authed &&
+			!retried &&
+			TOKEN_ERRORS.has(err.code) &&
+			err.status === 401 &&
+			(await refreshOnce())
+		)
+			return send<T>(path, opts, true);
+		throw err;
+	}
+	if (opts.raw) return res as T;
+	const text = await res.text();
+	return (text ? JSON.parse(text) : {}) as T;
 }
 
-async function xrpcPostPlain<T>(path: string, body: unknown): Promise<T> {
-	const url = new URL(`/xrpc/${path}`, window.location.origin);
-	const res = await fetch(url, {
-		method: 'POST',
-		headers: {
-			'content-type': 'application/json',
-			accept: 'application/json'
-		},
-		body: JSON.stringify(body)
-	});
-	if (!res.ok) throw new Error(`${path}: ${res.status}`);
-	return res.json() as Promise<T>;
+/** The auth store's shape from a server session response. */
+export function toSession(s: SessionResponse): Session {
+	return {
+		accessJwt: s.accessJwt,
+		refreshJwt: s.refreshJwt,
+		handle: s.handle,
+		did: s.did,
+		email: s.email,
+		emailConfirmed: s.emailConfirmed,
+		emailAuthFactor: s.emailAuthFactor,
+		active: s.active,
+		status: s.status,
+		didDoc: s.didDoc
+	};
+}
+
+function xrpc<T>(path: string, params?: Record<string, string>): Promise<T> {
+	return send<T>(path, { params });
+}
+
+/* A GET query with the session's Bearer token attached. */
+function xrpcAuthed<T>(path: string, params?: SendOptions['params']): Promise<T> {
+	return send<T>(path, { params, authed: true });
+}
+
+function xrpcPost<T>(path: string, body: unknown): Promise<T> {
+	return send<T>(path, { body, authed: true });
+}
+
+/* Deliberately never attaches a session: used before sign-in and for flows
+ * (createAccount, resetPassword) where a stale token must not ride along. */
+function xrpcPostPlain<T>(path: string, body: unknown): Promise<T> {
+	return send<T>(path, { body });
 }
 
 /*
@@ -432,14 +524,21 @@ export async function relayStatus(hostname: string): Promise<RelayStatus[]> {
 
 /* ---- Auth / Session ---- */
 
-export async function createSession(
+/* Two-factor login (docs/totp.md): an account with TOTP on answers
+ * AuthFactorTokenRequired until `authFactorToken` carries a current code or a
+ * backup code. A successful factor check returns a trustedDeviceToken once;
+ * sending it back later skips the factor until it expires or is revoked. */
+export interface LoginFactors {
+	authFactorToken?: string;
+	trustedDeviceToken?: string;
+}
+
+export function createSession(
 	identifier: string,
-	password: string
-): Promise<SessionResponse> {
-	return xrpcPostPlain<SessionResponse>('com.atproto.server.createSession', {
-		identifier,
-		password
-	});
+	password: string,
+	factors: LoginFactors = {}
+): Promise<SessionResponse & { trustedDeviceToken?: string }> {
+	return xrpcPostPlain('com.atproto.server.createSession', { identifier, password, ...factors });
 }
 
 /*
@@ -634,46 +733,30 @@ export async function downloadRepo(did: string): Promise<Blob> {
 	return res.blob();
 }
 
-export async function getSession(): Promise<SessionResponse> {
+export function getSession(): Promise<SessionResponse> {
+	return xrpcAuthed<SessionResponse>('com.atproto.server.getSession');
+}
+
+/* refreshSession and deleteSession authenticate with the refresh token, not
+ * the access token, so they bypass send()'s automatic refresh. */
+async function withRefreshToken(path: string): Promise<Response> {
 	const session = currentSession();
-	if (!session) throw new Error('Not authenticated');
-	const url = new URL('/xrpc/com.atproto.server.getSession', window.location.origin);
-	const res = await fetch(url, {
-		headers: {
-			accept: 'application/json',
-			authorization: `Bearer ${session.accessJwt}`
-		}
+	if (!session) throw new XrpcError(path, 401, 'AuthRequired', 'You are not signed in');
+	return fetch(new URL(`/xrpc/${path}`, window.location.origin), {
+		method: 'POST',
+		headers: { accept: 'application/json', authorization: `Bearer ${session.refreshJwt}` }
 	});
-	if (!res.ok) throw new Error(`getSession: ${res.status}`);
-	return res.json() as Promise<SessionResponse>;
 }
 
 export async function refreshSession(): Promise<SessionResponse> {
-	const session = currentSession();
-	if (!session) throw new Error('Not authenticated');
-	const url = new URL('/xrpc/com.atproto.server.refreshSession', window.location.origin);
-	const res = await fetch(url, {
-		method: 'POST',
-		headers: {
-			accept: 'application/json',
-			authorization: `Bearer ${session.refreshJwt}`
-		}
-	});
-	if (!res.ok) throw new Error(`refreshSession: ${res.status}`);
+	const path = 'com.atproto.server.refreshSession';
+	const res = await withRefreshToken(path);
+	if (!res.ok) throw await toError(path, res);
 	return res.json() as Promise<SessionResponse>;
 }
 
 export async function deleteSession(): Promise<void> {
-	const session = currentSession();
-	if (!session) throw new Error('Not authenticated');
-	const url = new URL('/xrpc/com.atproto.server.deleteSession', window.location.origin);
-	await fetch(url, {
-		method: 'POST',
-		headers: {
-			accept: 'application/json',
-			authorization: `Bearer ${session.refreshJwt}`
-		}
-	});
+	await withRefreshToken('com.atproto.server.deleteSession');
 }
 
 /* ---- App Passwords ---- */
@@ -841,16 +924,7 @@ function adminAuthHeader(): string {
 }
 
 async function throwAdminError(path: string, res: Response): Promise<never> {
-	let code = '';
-	let message = '';
-	try {
-		const body = await res.json();
-		if (typeof body?.error === 'string') code = body.error;
-		if (typeof body?.message === 'string') message = body.message;
-	} catch {
-		/* A non-JSON error still carries its HTTP status. */
-	}
-	throw new XrpcError(path, res.status, code, message);
+	throw await toError(path, res);
 }
 
 /* Keep the protocol error and message on admin failures too: the new operator
@@ -1090,7 +1164,7 @@ export async function adminSetBlobTakedown(
  * account credentials. The local route fans out to the server's configured
  * crawlers; the host variant mirrors the CLI's direct-to-relay call. */
 export function requestCrawl(hostname: string): Promise<Record<string, never>> {
-	return xrpcPostPlainResult<Record<string, never>>('com.atproto.sync.requestCrawl', { hostname });
+	return xrpcPostPlain<Record<string, never>>('com.atproto.sync.requestCrawl', { hostname });
 }
 
 export async function requestCrawlHost(host: string, hostname: string): Promise<void> {
@@ -1119,67 +1193,16 @@ export async function resolveHandle(handle: string): Promise<string> {
 /* Public repo browser (issue #262)                                     */
 /* ------------------------------------------------------------------ */
 
-/** An XRPC failure with the protocol error code preserved. */
-export class XrpcError extends Error {
-	readonly code: string;
-	readonly status: number;
-
-	constructor(path: string, status: number, code: string, message?: string) {
-		super(message ? `${code || path}: ${message}` : `${path}: ${status}${code ? ` ${code}` : ''}`);
-		this.name = 'XrpcError';
-		this.code = code;
-		this.status = status;
-	}
-}
-
-/** Like xrpc(), but keeps the XRPC error code so callers can distinguish a
- * takedown from a missing repo instead of collapsing both into "404". */
-export async function xrpcResult<T>(path: string, params?: Record<string, string>): Promise<T> {
-	const url = new URL(`/xrpc/${path}`, window.location.origin);
-	for (const [k, v] of Object.entries(params ?? {})) url.searchParams.set(k, v);
-	const res = await fetch(url, { headers: { accept: 'application/json' } });
-	if (!res.ok) {
-		let code = '';
-		let message = '';
-		try {
-			const body = await res.json();
-			if (typeof body?.error === 'string') code = body.error;
-			if (typeof body?.message === 'string') message = body.message;
-		} catch {
-			/* A non-JSON error still carries its HTTP status. */
-		}
-		throw new XrpcError(path, res.status, code, message);
-	}
-	return res.json() as Promise<T>;
-}
-
-/* Like xrpcPostPlain(), but preserves the XRPC error code. createAccount must
- * not attach a stale session, so this is deliberately not xrpcPost(). */
-async function xrpcPostPlainResult<T>(path: string, body: unknown): Promise<T> {
-	const res = await fetch(new URL(`/xrpc/${path}`, window.location.origin), {
-		method: 'POST',
-		headers: { 'content-type': 'application/json', accept: 'application/json' },
-		body: JSON.stringify(body)
-	});
-	if (!res.ok) {
-		let code = '';
-		let message = '';
-		try {
-			const error = await res.json();
-			if (typeof error?.error === 'string') code = error.error;
-			if (typeof error?.message === 'string') message = error.message;
-		} catch {
-			/* A non-JSON error still carries its HTTP status. */
-		}
-		throw new XrpcError(path, res.status, code, message);
-	}
-	return res.json() as Promise<T>;
+/** Like xrpc(); kept as a separate name because the repo browser and signup
+ * import it to branch on the error code. */
+export function xrpcResult<T>(path: string, params?: Record<string, string>): Promise<T> {
+	return send<T>(path, { params });
 }
 
 /* ---- Public signup (issue #258) ---- */
 
 export function createAccount(input: CreateAccountInput): Promise<CreateAccountResponse> {
-	return xrpcPostPlainResult<CreateAccountResponse>('com.atproto.server.createAccount', input);
+	return xrpcPostPlain<CreateAccountResponse>('com.atproto.server.createAccount', input);
 }
 
 /**
@@ -1300,4 +1323,189 @@ export function blobUrl(did: string, cid: string): string {
 	url.searchParams.set('did', did);
 	url.searchParams.set('cid', cid);
 	return url.pathname + url.search;
+}
+
+/* ---- Two-factor login (uk.ewancroft.totp.*, docs/totp.md) ---- */
+
+export function totpEnrol(): Promise<{ secret: string; uri: string }> {
+	return xrpcPost('uk.ewancroft.totp.enrol', {});
+}
+
+export function totpConfirm(code: string): Promise<{ backupCodes: string[] }> {
+	return xrpcPost('uk.ewancroft.totp.confirm', { code });
+}
+
+export async function totpDisable(password: string, code: string): Promise<void> {
+	await xrpcPost('uk.ewancroft.totp.disable', { password, code });
+}
+
+/** Times are unix seconds, as the server stores them. */
+export interface TrustedDevice {
+	id: string;
+	createdAt: number;
+	expiresAt: number;
+}
+
+export async function listTrustedDevices(): Promise<TrustedDevice[]> {
+	const { devices } = await xrpcAuthed<{ devices: TrustedDevice[] }>(
+		'uk.ewancroft.totp.listTrustedDevices'
+	);
+	return devices ?? [];
+}
+
+export async function revokeTrustedDevice(id: string): Promise<void> {
+	await xrpcPost('uk.ewancroft.totp.revokeTrustedDevice', { id });
+}
+
+/* ---- Identity ---- */
+
+export interface IdentityInfo {
+	did: string;
+	handle: string;
+	didDoc: Record<string, unknown>;
+}
+
+export function refreshIdentity(identifier: string): Promise<IdentityInfo> {
+	return xrpcPost('com.atproto.identity.refreshIdentity', { identifier });
+}
+
+/* ---- Moving data in and out ---- */
+
+export interface AccountStatus {
+	activated: boolean;
+	validDid: boolean;
+	repoCommit: string;
+	repoRev: string;
+	repoBlocks: number;
+	indexedRecords: number;
+	privateStateValues: number;
+	expectedBlobs: number;
+	importedBlobs: number;
+}
+
+export function checkAccountStatus(): Promise<AccountStatus> {
+	return xrpcAuthed('com.atproto.server.checkAccountStatus');
+}
+
+export async function importRepo(car: Blob): Promise<void> {
+	await send('com.atproto.repo.importRepo', {
+		body: car,
+		contentType: 'application/vnd.ipld.car',
+		authed: true
+	});
+}
+
+export interface BlobRef {
+	$type: 'blob';
+	ref: { $link: string };
+	mimeType: string;
+	size: number;
+}
+
+export async function uploadBlob(file: Blob): Promise<BlobRef> {
+	const { blob } = await send<{ blob: BlobRef }>('com.atproto.repo.uploadBlob', {
+		body: file,
+		authed: true
+	});
+	return blob;
+}
+
+export function listMissingBlobs(
+	cursor?: string
+): Promise<{ blobs: { cid: string; recordUri: string }[]; cursor?: string }> {
+	return xrpcAuthed('com.atproto.repo.listMissingBlobs', { limit: '500', cursor });
+}
+
+/** A blob's bytes, for the media export. */
+export async function fetchBlob(did: string, cid: string): Promise<Blob> {
+	const res = await send<Response>('com.atproto.sync.getBlob', { params: { did, cid }, raw: true });
+	return res.blob();
+}
+
+/* app.bsky.actor preferences are stored on the PDS, not the AppView, so they
+ * belong in an export of the account. */
+export function getPreferences(): Promise<{ preferences: unknown[] }> {
+	return xrpcAuthed('app.bsky.actor.getPreferences');
+}
+
+export async function putPreferences(preferences: unknown[]): Promise<void> {
+	await xrpcPost('app.bsky.actor.putPreferences', { preferences });
+}
+
+/* ---- Spaces (docs/spaces.md): private records, personal policy only ---- */
+
+export const PERSONAL_SPACE_POLICY = 'com.atproto.personalspace.policy';
+
+export interface SpaceView {
+	space: string;
+	repoRev?: string;
+	spaceRev?: string;
+}
+
+export interface SpaceRecord {
+	uri: string;
+	cid: string;
+	value?: unknown;
+}
+
+export async function listSpaces(): Promise<SpaceView[]> {
+	const spaces: SpaceView[] = [];
+	let cursor: string | undefined;
+	do {
+		const page = await xrpcAuthed<{ spaces: SpaceView[]; cursor?: string }>(
+			'com.atproto.space.listSpaces',
+			{ limit: '100', cursor }
+		);
+		spaces.push(...(page.spaces ?? []));
+		cursor = page.cursor;
+	} while (cursor);
+	return spaces;
+}
+
+export function createSpace(spaceType: string, skey?: string): Promise<{ space: string }> {
+	return xrpcPost('com.atproto.space.createSpace', {
+		spaceType,
+		skey: skey || undefined,
+		policy: { $type: PERSONAL_SPACE_POLICY }
+	});
+}
+
+export async function deleteSpace(space: string): Promise<void> {
+	await xrpcPost('com.atproto.space.deleteSpace', { space });
+}
+
+export function listSpaceRecords(
+	space: string,
+	repo: string,
+	cursor?: string
+): Promise<{ records: SpaceRecord[]; cursor?: string }> {
+	return xrpcAuthed('com.atproto.space.listRecords', { space, repo, limit: '100', cursor });
+}
+
+export function putSpaceRecord(
+	space: string,
+	repo: string,
+	collection: string,
+	rkey: string,
+	record: unknown
+): Promise<{ uri: string; cid: string }> {
+	return xrpcPost('com.atproto.space.putRecord', { space, repo, collection, rkey, record });
+}
+
+export function createSpaceRecord(
+	space: string,
+	repo: string,
+	collection: string,
+	record: unknown
+): Promise<{ uri: string; cid: string }> {
+	return xrpcPost('com.atproto.space.createRecord', { space, repo, collection, record });
+}
+
+export async function deleteSpaceRecord(
+	space: string,
+	repo: string,
+	collection: string,
+	rkey: string
+): Promise<void> {
+	await xrpcPost('com.atproto.space.deleteRecord', { space, repo, collection, rkey });
 }

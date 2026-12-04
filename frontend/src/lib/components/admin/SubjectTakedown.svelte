@@ -175,7 +175,7 @@
 		</button>
 		<a
 			href={resolve(`/repo${repoQuery}` as `/repo?${string}`)}
-			class="ml-auto rounded-lg px-3 py-1.5 text-sm text-emerald-500 hover:text-emerald-400"
+			class="link ml-auto rounded-lg px-3 py-1.5 text-sm"
 		>
 			Open in repo browser →
 		</a>
@@ -190,7 +190,7 @@
 					bind:value={recordUri}
 					oninput={() => (recordCid = '')}
 					placeholder="at://did:plc:…/app.bsky.feed.post/rkey"
-					class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input px-3 py-2 font-mono"
 				/>
 			</label>
 			<label class="min-w-56 flex-col gap-1 text-xs text-slate-500">
@@ -199,7 +199,7 @@
 					type="text"
 					bind:value={recordCid}
 					placeholder="bafy…"
-					class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input px-3 py-2 font-mono"
 				/>
 			</label>
 		</div>
@@ -211,7 +211,7 @@
 					type="text"
 					bind:value={blobCid}
 					placeholder="bafy…"
-					class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+					class="input px-3 py-2 font-mono"
 				/>
 			</label>
 			<p class="pb-2 font-mono text-xs break-all text-slate-500">did: {did}</p>
@@ -250,17 +250,13 @@
 	{/if}
 
 	{#if error}
-		<p
-			class="mt-3 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-		>
+		<p class="alert-error mt-3">
 			{error}
 		</p>
 	{/if}
 
 	{#if notice}
-		<p
-			class="mt-3 rounded-lg border border-emerald-900/60 bg-emerald-950/40 px-4 py-2.5 text-sm text-emerald-300"
-		>
+		<p class="alert-ok mt-3">
 			{notice}
 		</p>
 	{/if}

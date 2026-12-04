@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { auth } from '#lib/stores/auth.ts';
-	import { getSession, refreshSession, downloadRepo } from '#lib/pds.ts';
+	import { getSession, refreshSession, downloadRepo, toSession } from '#lib/pds.ts';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
@@ -38,18 +38,7 @@
 	async function handleRefresh() {
 		try {
 			const updated = await refreshSession();
-			auth.refresh({
-				accessJwt: updated.accessJwt,
-				refreshJwt: updated.refreshJwt,
-				handle: updated.handle,
-				did: updated.did,
-				email: updated.email,
-				emailConfirmed: updated.emailConfirmed,
-				emailAuthFactor: updated.emailAuthFactor,
-				active: updated.active,
-				status: updated.status,
-				didDoc: updated.didDoc
-			});
+			auth.refresh(toSession(updated));
 			current = updated;
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to refresh session';
@@ -82,13 +71,11 @@
 	<title>Account — MetalBear</title>
 </svelte:head>
 
-<main class="mx-auto max-w-2xl px-6 py-12">
-	<h1 class="mb-8 text-2xl font-semibold text-white">Account</h1>
+<main class="page">
+	<h1 class="page-title mb-8">Account</h1>
 
 	{#if registered}
-		<section
-			class="mb-8 rounded-lg border border-emerald-900/60 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-200"
-		>
+		<section class="alert-ok mb-8">
 			<p>Your account was created.</p>
 			{#if verifyEmail}
 				<p class="mt-1 text-emerald-300/80">Check your inbox to confirm your email address.</p>
@@ -103,18 +90,13 @@
 	{#if loading}
 		<p class="text-sm text-slate-400">Loading…</p>
 	{:else if error}
-		<p class="rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-3 text-sm text-red-300">
+		<p class="alert-error">
 			{error}
 		</p>
-		<a
-			href={resolve('/login')}
-			class="mt-4 inline-block text-sm text-emerald-500 hover:text-emerald-400"
-		>
-			Sign in again →
-		</a>
+		<a href={resolve('/login')} class="link mt-4 inline-block text-sm"> Sign in again → </a>
 	{:else if current}
-		<section class="mb-8 rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">Session</h2>
+		<section class="card mb-8">
+			<h2 class="card-title mb-4">Session</h2>
 			<dl class="grid gap-x-8 gap-y-4 sm:grid-cols-2">
 				<div>
 					<dt class="text-sm text-slate-500">Handle</dt>
@@ -150,68 +132,46 @@
 			</dl>
 		</section>
 
-		<button
-			onclick={handleRefresh}
-			class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-600 hover:text-white"
-		>
-			Refresh tokens
-		</button>
+		<button onclick={handleRefresh} class="btn"> Refresh tokens </button>
 
-		<section class="mt-8 rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="mb-1 text-sm font-semibold tracking-widest text-slate-500 uppercase">Your data</h2>
+		<section class="card mt-8">
+			<h2 class="card-title mb-1">Your data</h2>
 			<p class="mb-4 text-sm text-slate-400">
 				Download a full export of your repository as a CAR file — your posts, profile, and every
 				other record you own, signed and portable to any other AT Protocol server.
 			</p>
-			<button
-				onclick={handleDownload}
-				disabled={downloadPending}
-				class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:border-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-			>
+			<button onclick={handleDownload} disabled={downloadPending} class="btn">
 				{downloadPending ? 'Preparing download…' : 'Download your data'}
 			</button>
 			{#if downloadError}
-				<p
-					class="mt-4 rounded-lg border border-red-900/60 bg-red-950/40 px-4 py-2.5 text-sm text-red-300"
-				>
+				<p class="alert-error mt-4">
 					{downloadError}
 				</p>
 			{/if}
 		</section>
 
-		<section class="mt-8 rounded-lg border border-slate-800 bg-slate-900/30 p-6">
-			<h2 class="mb-4 text-sm font-semibold tracking-widest text-slate-500 uppercase">Manage</h2>
+		<section class="card mt-8">
+			<h2 class="card-title mb-4">Manage</h2>
 			<ul class="space-y-2 text-sm">
 				<li>
-					<a
-						href={resolve('/account/app-passwords')}
-						class="text-emerald-500 hover:text-emerald-400">App passwords →</a
-					>
+					<a href={resolve('/account/app-passwords')} class="link">App passwords →</a>
 				</li>
 				<li>
-					<a href={resolve('/account/apps')} class="text-emerald-500 hover:text-emerald-400"
-						>Connected apps →</a
-					>
+					<a href={resolve('/account/apps')} class="link">Connected apps →</a>
 				</li>
 				<li>
-					<a href={resolve('/account/devices')} class="text-emerald-500 hover:text-emerald-400"
-						>Active devices →</a
-					>
+					<a href={resolve('/account/devices')} class="link">Active devices →</a>
 				</li>
 				<li>
-					<a href={resolve('/account/security')} class="text-emerald-500 hover:text-emerald-400"
+					<a href={resolve('/account/security')} class="link"
 						>Security (password, email, handle) →</a
 					>
 				</li>
 				<li>
-					<a href={resolve('/account/recovery-key')} class="text-emerald-500 hover:text-emerald-400"
-						>Personal recovery key →</a
-					>
+					<a href={resolve('/account/recovery-key')} class="link">Personal recovery key →</a>
 				</li>
 				<li>
-					<a href={resolve('/account/migrate')} class="text-emerald-500 hover:text-emerald-400"
-						>Migrate to another server →</a
-					>
+					<a href={resolve('/account/migrate')} class="link">Migrate to another server →</a>
 				</li>
 				<li>
 					<a href={resolve('/account/danger-zone')} class="text-red-400 hover:text-red-300"

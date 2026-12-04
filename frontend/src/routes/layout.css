@@ -60,3 +60,86 @@ body[data-auth-page='true'] {
 		background-image: var(--mb-bg-dark);
 	}
 }
+
+/*
+ * Shared building blocks. Every page used to spell these out as long utility
+ * strings; naming them keeps the pages consistent and the bundle small. They
+ * sit in the components layer, so a utility on the same element (a margin, a
+ * wider padding) still wins.
+ *
+ * The status tints use color-mix() on the --mb-* variables rather than fixed
+ * emerald/red shades, so an operator's palette reaches them too.
+ */
+@layer components {
+	.page {
+		@apply mx-auto w-full max-w-3xl px-5 py-10 sm:px-6 sm:py-12;
+	}
+	.page-title {
+		@apply text-2xl font-semibold tracking-tight text-white;
+	}
+	.page-lede {
+		@apply mt-2 mb-8 max-w-prose text-sm leading-relaxed text-slate-400;
+	}
+	.card {
+		@apply rounded-xl border border-slate-800 bg-slate-900/40 p-5 sm:p-6;
+	}
+	.card + .card {
+		@apply mt-6;
+	}
+	.card-title {
+		@apply text-sm font-semibold tracking-widest text-slate-500 uppercase;
+	}
+	.label {
+		@apply mb-1.5 block text-sm font-medium text-slate-300;
+	}
+	.input {
+		@apply rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 disabled:opacity-60;
+	}
+	.btn,
+	.btn-primary,
+	.btn-danger {
+		@apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+	}
+	.btn {
+		@apply border border-slate-700 font-normal text-slate-300 hover:border-slate-500 hover:text-white;
+	}
+	.btn-primary {
+		@apply bg-emerald-600 text-white hover:bg-emerald-500;
+		color: var(--mb-on-primary);
+	}
+	.btn-danger {
+		@apply border border-red-500/60 text-red-400 hover:bg-red-500/10;
+	}
+	.link {
+		@apply text-emerald-500 hover:text-emerald-400;
+	}
+	.alert-error,
+	.alert-ok,
+	.alert-warn {
+		@apply rounded-lg border px-4 py-2.5 text-sm;
+	}
+	.alert-error {
+		border-color: color-mix(in srgb, var(--mb-error) 40%, transparent);
+		background: color-mix(in srgb, var(--mb-error) 12%, transparent);
+		color: color-mix(in srgb, var(--mb-error) 45%, white);
+	}
+	.alert-ok {
+		border-color: color-mix(in srgb, var(--mb-success) 40%, transparent);
+		background: color-mix(in srgb, var(--mb-success) 12%, transparent);
+		color: color-mix(in srgb, var(--mb-success) 45%, white);
+	}
+	.alert-warn {
+		border-color: color-mix(in srgb, var(--mb-warning) 40%, transparent);
+		background: color-mix(in srgb, var(--mb-warning) 12%, transparent);
+		color: color-mix(in srgb, var(--mb-warning) 45%, white);
+	}
+	.badge {
+		@apply inline-flex items-center rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-400;
+	}
+	.code-box {
+		@apply rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs break-all text-slate-200;
+	}
+	.list-row {
+		@apply flex items-center justify-between gap-4 py-3;
+	}
+}
