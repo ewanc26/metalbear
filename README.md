@@ -205,7 +205,8 @@ brew install openssl@3 sqlite libmicrohttpd secp256k1 zstd     # macOS
 
 MetalBear does not terminate TLS. Bind it to loopback and put a reverse proxy
 in front, forwarding WebSocket upgrades — without those the firehose will not
-serve and the host will never federate.
+serve and the host will never federate. [`docs/reverse-proxy.md`](docs/reverse-proxy.md)
+has a Caddy and an nginx configuration, with the TLS settings and how to check them.
 
 ### Updating
 
@@ -734,7 +735,8 @@ host serving unusually high real traffic.
 
 Session JWTs match the upstream legacy PDS claim structure and are signed with
 a per-installation HS256 secret. MetalBear does not terminate TLS: bind it to
-loopback and put a reverse proxy in front.
+loopback and put a reverse proxy in front. [`docs/reverse-proxy.md`](docs/reverse-proxy.md)
+has a tested configuration with a TLS 1.2 minimum.
 
 ## Frontend
 
