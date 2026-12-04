@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { auth } from '#lib/stores/auth.ts';
+	import { safeRedirect } from '#lib/ui.ts';
 	import {
 		createSession,
 		signInDevice,
@@ -25,7 +26,7 @@
 	let redirectTo = $state('');
 
 	onMount(() => {
-		redirectTo = page.url.searchParams.get('redirect') ?? '/';
+		redirectTo = safeRedirect(page.url.searchParams.get('redirect'));
 
 		const unsub = auth.subscribe((s) => {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- redirect target comes from the OAuth consent flow
