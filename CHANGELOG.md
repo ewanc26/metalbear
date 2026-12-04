@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Security
+
+- I stopped using a clock value as the DNS query ID for RFC 2136 handle updates and lookups. The ID now comes from the same random source as everything else, and if that fails the query is refused rather than sent with a guessable ID. ([#317](https://github.com/ewanc26/metalbear/issues/317))
+
 ## [0.67.0] - 2026-12-01
 
 ### Added
