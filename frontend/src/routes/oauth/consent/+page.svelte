@@ -277,7 +277,7 @@
 							<a
 								href={info.client_uri}
 								target="_blank"
-								rel="external noreferrer"
+								rel="external noopener noreferrer"
 								class="text-xs text-slate-500 hover:text-slate-400"
 							>
 								{info.client_uri}

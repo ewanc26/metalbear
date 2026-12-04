@@ -50,3 +50,19 @@ export function saveFile(data: Blob | string, name: string, type = 'text/plain')
 export function today(): string {
 	return new Date().toISOString().slice(0, 10);
 }
+
+/**
+ * Accept only a same-origin path from a `redirect` query parameter.
+ * Anything else (absolute URLs, protocol-relative `//host`, `/\host`, or
+ * control characters that browsers strip before parsing) falls back to `/`.
+ */
+export function safeRedirect(raw: string | null | undefined): string {
+	if (!raw || !raw.startsWith('/')) return '/';
+	if (raw.startsWith('//') || raw.startsWith('/\\')) return '/';
+	if (
+		raw.includes('\\') ||
+		[...raw].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)
+	)
+		return '/';
+	return raw;
+}
