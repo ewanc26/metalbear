@@ -79,3 +79,7 @@ Wolfram owns the protocol: lexicons, space URIs, the set hash, credential
 verification and sync framing. MetalBear owns what a PDS has to decide and
 remember: who may read and write, where the data lives, and what is served to
 whom.
+
+## Web interface
+
+`/account/spaces` lists your spaces, creates personal ones, deletes them, and reads and edits records as JSON. Sessions from an app password are refused, as the API refuses them.
