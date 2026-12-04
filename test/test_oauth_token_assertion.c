@@ -27,6 +27,10 @@
 
 #include <cJSON.h>
 #include <microhttpd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <openssl/bn.h>
 #include <openssl/ec.h>
 #include <openssl/ecdsa.h>
@@ -209,6 +213,25 @@ static enum MHD_Result send_json(struct MHD_Connection *conn, int status,
     enum MHD_Result rc = MHD_queue_response(conn, (unsigned)status, res);
     MHD_destroy_response(res);
     return rc;
+}
+
+/* A loopback port that is free right now. Binds port 0, reads back the port
+ * the kernel chose, then releases it. */
+static unsigned pick_free_loopback_port(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return 0;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    socklen_t len = sizeof(addr);
+    unsigned port = 0;
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0 &&
+        getsockname(fd, (struct sockaddr *)&addr, &len) == 0)
+        port = ntohs(addr.sin_port);
+    close(fd);
+    return port;
 }
 
 static enum MHD_Result metadata_handler(void *cls, struct MHD_Connection *conn,
@@ -477,15 +500,15 @@ static int run(void) {
              wf_oauth_dpop_key_thumbprint(dpop_key, real_jkt) == WF_OK);
 
     /* Client metadata stub. */
+    /* Pick the port ourselves: libmicrohttpd 1.0.x on macOS reports 0 from
+     * MHD_DAEMON_INFO_BIND_PORT when started on port 0. */
+    unsigned stub_port = pick_free_loopback_port();
+    WF_CHECK(stub_port != 0);
     struct MHD_Daemon *stub_daemon =
-        MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD, 0, NULL, NULL,
-                         metadata_handler, NULL, MHD_OPTION_END);
+        MHD_start_daemon(MHD_USE_INTERNAL_POLLING_THREAD, (uint16_t)stub_port,
+                         NULL, NULL, metadata_handler, NULL, MHD_OPTION_END);
     WF_CHECK(stub_daemon != NULL);
-    const union MHD_DaemonInfo *info =
-        MHD_get_daemon_info(stub_daemon, MHD_DAEMON_INFO_BIND_PORT);
-    WF_CHECK(info != NULL);
-    snprintf(stub.base, sizeof(stub.base), "http://127.0.0.1:%u",
-             (unsigned)info->port);
+    snprintf(stub.base, sizeof(stub.base), "http://127.0.0.1:%u", stub_port);
     char client_id[256];
     snprintf(client_id, sizeof(client_id), "%s/metadata.json", stub.base);
     snprintf(stub.jwks, sizeof(stub.jwks), "{\"keys\":[%s]}", jwk);
