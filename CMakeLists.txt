@@ -226,6 +226,7 @@ set(METALBEAR_CORE_SOURCES
   src/ops/public_status.c
   src/branding.c
   src/ops/frontend_static.c
+  src/webui/html.c
   src/label/label_store.c
   src/label/labels_routes.c
   src/ops/ops_routes.c
@@ -442,6 +443,12 @@ if(METALBEAR_BUILD_TESTS)
   target_include_directories(test_metalbear_routes
                              PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}")
   add_test(NAME metalbear_routes COMMAND test_metalbear_routes)
+
+  add_executable(test_metalbear_webui_html test/test_webui_html.c)
+  target_link_libraries(test_metalbear_webui_html PRIVATE metalbear_core)
+  target_include_directories(test_metalbear_webui_html
+                             PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  add_test(NAME metalbear_webui_html COMMAND test_metalbear_webui_html)
 
   add_executable(test_metalbear_frontend_static test/test_frontend_static.c)
   target_link_libraries(test_metalbear_frontend_static PRIVATE metalbear_core)
