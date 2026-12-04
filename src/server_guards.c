@@ -473,16 +473,27 @@ bool check_endpoint_rate_limit(wf_rate_limiter *tier_a, wf_rate_limiter *tier_b,
      * rejected this request. */
     time_t now = time(NULL);
     unsigned int retry_after = 0;
+    int limiting = -1;
     for (int i = 0; i < 2; i++) {
         if (!tiers[i] || results[i] == WF_OK) continue;
         unsigned int ra = statuses[i].reset_at > (unsigned int)now
                               ? statuses[i].reset_at - (unsigned int)now
                               : 1;
-        if (ra > retry_after) retry_after = ra;
+        if (ra > retry_after) {
+            retry_after = ra;
+            limiting = i;
+        }
     }
-    char message[128];
+    /* Say what the limit is, not just when one more attempt gets through:
+     * Retry-After is the time to the next allowed attempt (one point
+     * refilling), and a client that retries only on that promise would be
+     * refused again straight away. */
+    char message[192];
     snprintf(message, sizeof(message),
-             "Rate limit exceeded. Retry after %u seconds.", retry_after);
+             "Rate limit exceeded: %u requests per %u seconds. The next "
+             "request is allowed in %u seconds.",
+             statuses[limiting].limit, statuses[limiting].duration_seconds,
+             retry_after);
     wf_xrpc_response_set_error(response, 429, "RateLimitExceeded", message);
     char ra_str[16];
     snprintf(ra_str, sizeof(ra_str), "%u", retry_after);

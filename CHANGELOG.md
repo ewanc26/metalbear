@@ -18,6 +18,7 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Changed
 
+- A rate-limited request now says how many requests the limit allows and when the next one is allowed, instead of only a wait time that could be read as the full lockout. The status code and error name are unchanged. ([#334](https://github.com/ewanc26/metalbear/pull/334))
 - The account pages share one layout and one set of styles, so they look the same and load less code. Handle changes moved from Security to Handle & identity. ([#327](https://github.com/ewanc26/metalbear/pull/327))
 
 ### Security
