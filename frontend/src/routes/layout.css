@@ -1,5 +1,4 @@
 @import 'tailwindcss';
-@plugin '@tailwindcss/typography';
 
 /*
  * Dark by default: this is a server landing page, and the palette carries over
