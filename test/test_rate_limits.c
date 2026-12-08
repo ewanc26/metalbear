@@ -385,6 +385,75 @@ static int run_request_account_delete_limit(wf_xrpc_client *client,
     return failures == failures_before ? 0 : 1;
 }
 
+/* #256: a request the per-client budget admits, and one it refuses, both carry
+ * the RateLimit-* budget, and the refusal also carries Retry-After. The route
+ * is an ordinary XRPC query, so this covers the general limiter path. */
+static int count_header(wf_response *res, const char *name) {
+    char *value = NULL;
+    if (wf_response_header(res, name, &value) != WF_OK) return 0;
+    free(value);
+    return 1;
+}
+
+static void test_budget_headers(void) {
+    char directory[] = "/tmp/metalbear-budget-headers-XXXXXX";
+    CHECK(mkdtemp(directory) != NULL);
+    metalbear_config config = {
+        .listen_address = "127.0.0.1",
+        .port = 0,
+        .thread_count = 2,
+        .data_directory = directory,
+        .service_did = "did:web:pds.example.com",
+        .user_domain = ".example.com",
+        .admin_password = "secret-admin",
+        .invite_required = false,
+        .rate_limit = 2,
+        .rate_limit_window = 3600,
+    };
+    metalbear_server *server = metalbear_server_start(&config);
+    CHECK(server != NULL);
+    if (!server) {
+        rmtree(directory);
+        return;
+    }
+    char base[80];
+    snprintf(base, sizeof(base), "http://127.0.0.1:%u",
+             (unsigned)metalbear_server_port(server));
+    wf_xrpc_client *client = wf_xrpc_client_new(base);
+    CHECK(client != NULL);
+    CHECK(wf_xrpc_client_set_capture_headers(client, 1) == WF_OK);
+    char url[160];
+    snprintf(url, sizeof(url), "%s/xrpc/com.atproto.server.describeServer",
+             base);
+
+    for (int i = 0; i < 2; i++) {
+        wf_response res = {0};
+        wf_status s = wf_http_get(client, url, &res);
+        CHECK(s == WF_OK);
+        CHECK(count_header(&res, "RateLimit-Limit") == 1);
+        CHECK(count_header(&res, "RateLimit-Remaining") == 1);
+        CHECK(count_header(&res, "RateLimit-Reset") == 1);
+        CHECK(count_header(&res, "RateLimit-Policy") == 1);
+        CHECK(count_header(&res, "Retry-After") == 0);
+        /* A header the server never sent must not be found, or the checks
+         * above prove nothing. */
+        CHECK(count_header(&res, "X-Never-Sent") == 0);
+        wf_response_free(&res);
+    }
+
+    wf_response refused = {0};
+    wf_status s = wf_http_get(client, url, &refused);
+    CHECK(s == WF_ERR_HTTP && refused.status == 429);
+    CHECK(count_header(&refused, "RateLimit-Limit") == 1);
+    CHECK(count_header(&refused, "RateLimit-Remaining") == 1);
+    CHECK(count_header(&refused, "Retry-After") == 1);
+    wf_response_free(&refused);
+
+    wf_xrpc_client_free(client);
+    metalbear_server_free(server);
+    rmtree(directory);
+}
+
 int main(void) {
     char directory[] = "/tmp/metalbear-ratelimit-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
@@ -486,6 +555,8 @@ int main(void) {
 
     metalbear_server_free(server);
     rmtree(directory);
+
+    test_budget_headers();
 
     if (failures) {
         fprintf(stderr, "%d check(s) failed\n", failures);

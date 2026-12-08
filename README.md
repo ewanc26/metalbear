@@ -729,7 +729,9 @@ by request handling, which is why they sit two orders of magnitude below reads.
 The default per-client budget is 3000 requests per 5 minutes (10/sec),
 matching the reference PDS's "global-ip" bucket; `sync.getRepo` carries its
 own separate budget and does not draw from it. Raise `limits.rate_limit` on a
-host serving unusually high real traffic.
+host serving unusually high real traffic. Each response carries the
+`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` and `RateLimit-Policy`
+headers for its budget, so a client can pace itself before it is refused.
 
 Behind a reverse proxy every client arrives from the proxy's address, so they
 all share one budget. `limits.trusted_client_ip_header` (or

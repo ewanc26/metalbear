@@ -9,6 +9,8 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Added
 
+- Every response that passes a rate limit now says what is left: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` and `RateLimit-Policy` come on admitted responses as well as on a 429, so a client can slow down before it is refused. Needs the Wolfram release that adds them. ([#256](https://github.com/ewanc26/metalbear/issues/256))
+
 - MetalBear can now count each client separately behind a reverse proxy. Set `limits.trusted_client_ip_header` (or `METALBEAR_TRUSTED_CLIENT_IP_HEADER`) to the header your proxy overwrites with the real address, and rate limits use it instead of the proxy's address. It is off by default. See `docs/reverse-proxy.md`. ([#330](https://github.com/ewanc26/metalbear/issues/330))
 
 ### Fixed
