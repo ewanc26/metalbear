@@ -356,6 +356,28 @@ int main(void) {
     cJSON_Delete(trusted_json);
     free(session);
 
+    /* The trusted-device step of /oauth/signin is cookie-free, but it is still
+     * reachable from another site, so a cross-site attempt with a real token
+     * is refused before the token is checked (#344). */
+    if (trusted) {
+        char url[256], body[512];
+        snprintf(url, sizeof(url), "%s/oauth/signin", base);
+        snprintf(body, sizeof(body),
+                 "{\"identifier\":\"alice.example.com\","
+                 "\"password\":\"alicesecret\","
+                 "\"trustedDeviceToken\":\"%s\"}",
+                 trusted);
+        wf_http_header cross[2] = {
+            {"Origin", "https://evil.example"},
+            {"Sec-Fetch-Site", "cross-site"},
+        };
+        wf_response refused = {0};
+        CHECK(wf_http_post(client, url, "application/json", body, cross, 2,
+                           &refused) == WF_ERR_HTTP);
+        CHECK(refused.status == 403);
+        wf_response_free(&refused);
+    }
+
     /* It appears in the account's list with a 30-day expiry, and lets the next
      * full-password login skip the factor without issuing another token.
      * Earlier factor logins in this test also issued devices, so revoke every
