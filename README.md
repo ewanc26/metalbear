@@ -731,6 +731,13 @@ matching the reference PDS's "global-ip" bucket; `sync.getRepo` carries its
 own separate budget and does not draw from it. Raise `limits.rate_limit` on a
 host serving unusually high real traffic.
 
+Behind a reverse proxy every client arrives from the proxy's address, so they
+all share one budget. `limits.trusted_client_ip_header` (or
+`METALBEAR_TRUSTED_CLIENT_IP_HEADER`) names a header the proxy sets to the real
+address, and rate limits then count each client separately. It is off by
+default, and only safe when the proxy overwrites that header on every request.
+See [`docs/reverse-proxy.md`](docs/reverse-proxy.md).
+
 ## Security boundary
 
 Session JWTs match the upstream legacy PDS claim structure and are signed with

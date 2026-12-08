@@ -169,6 +169,12 @@ typedef struct metalbear_config {
      */
     int64_t rate_limit;
     int64_t rate_limit_window;
+    /* Header a reverse proxy sets to the real client address (for example
+     * "CF-Connecting-IP" or "X-Real-IP"). When empty, rate limits and request
+     * logs use the socket peer, which behind a proxy is always the proxy.
+     * Only safe when the proxy overwrites this header on every request; see
+     * docs/reverse-proxy.md. Must be an HTTP header token. */
+    const char *trusted_client_ip_header;
     /* Resolved DID documents are cached for `did_cache_ttl_seconds` across
      * `did_cache_entries` slots. Zero uses the defaults (300s, 64). Without a
      * cache every describeRepo becomes an outbound request to the PLC

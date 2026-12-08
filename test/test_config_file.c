@@ -60,6 +60,7 @@ static void test_reads_every_type(void) {
         "\n"
         "[limits]\n"
         "rate_limit = 2500\n"
+        "trusted_client_ip_header = \"CF-Connecting-IP\"\n"
         "repo_bytes = 134217728\n"
         "blob_bytes = 268435456\n"
         "\n"
@@ -84,6 +85,8 @@ static void test_reads_every_type(void) {
     CHECK(cfg.repo_gc_interval_seconds == 86400);
     CHECK(cfg.trusted_device_seconds == 604800);
     CHECK(cfg.rate_limit == 2500);
+    CHECK(cfg.trusted_client_ip_header &&
+          strcmp(cfg.trusted_client_ip_header, "CF-Connecting-IP") == 0);
     CHECK(cfg.repo_byte_quota == 134217728);
     CHECK(cfg.blob_byte_quota == 268435456);
     /* An array becomes the comma-separated form used everywhere else, rather
@@ -105,6 +108,7 @@ static void test_absent_settings_are_left_alone(void) {
     CHECK(cfg.port == 9000);
     CHECK(strcmp(cfg.listen_address, "preset") == 0);
     CHECK(cfg.rate_limit == 42);
+    CHECK(cfg.trusted_client_ip_header == NULL);
     metalbear_config_file_free(owner);
     unlink(path);
     free(path);

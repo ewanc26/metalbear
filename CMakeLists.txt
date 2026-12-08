@@ -616,6 +616,14 @@ if(METALBEAR_BUILD_TESTS)
                              PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}")
   add_test(NAME metalbear_rate_limits COMMAND test_metalbear_rate_limits)
 
+  add_executable(test_metalbear_trusted_client_ip test/test_trusted_client_ip.c)
+  target_link_libraries(test_metalbear_trusted_client_ip
+                        PRIVATE metalbear_core SQLite3::SQLite3)
+  target_include_directories(test_metalbear_trusted_client_ip
+                             PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}")
+  add_test(NAME metalbear_trusted_client_ip
+           COMMAND test_metalbear_trusted_client_ip)
+
   add_executable(test_metalbear_account_email_tokens
                  test/test_account_email_tokens.c)
   target_link_libraries(test_metalbear_account_email_tokens

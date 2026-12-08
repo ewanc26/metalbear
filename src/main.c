@@ -262,6 +262,7 @@ int main(int argc, char **argv) {
 
     ENV_I64("METALBEAR_RATE_LIMIT", rate_limit);
     ENV_I64("METALBEAR_RATE_LIMIT_WINDOW", rate_limit_window);
+    ENV_STR("METALBEAR_TRUSTED_CLIENT_IP_HEADER", trusted_client_ip_header);
     ENV_I64("METALBEAR_BLOB_UPLOAD_LIMIT", blob_upload_limit);
     ENV_I64("METALBEAR_REPO_BYTES", repo_byte_quota);
     ENV_I64("METALBEAR_BLOB_BYTES", blob_byte_quota);
