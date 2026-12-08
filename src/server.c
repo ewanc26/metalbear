@@ -326,11 +326,34 @@ register_single_user_disabled_routes(metalbear_server *server) {
     return WF_OK;
 }
 
+/* RFC 9110 "token": the only characters an HTTP header name may contain. A
+ * configured trusted-IP header that is not a token could never match a
+ * request header, so it is refused at start rather than silently ignored. */
+static bool is_http_header_token(const char *name) {
+    static const char tchars[] = "!#$%&'*+-.^_`|~";
+    if (!name || !name[0]) return false;
+    for (const char *p = name; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        bool alnum = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                     (c >= 'A' && c <= 'Z');
+        if (!alnum && !strchr(tchars, c)) return false;
+    }
+    return true;
+}
+
 static bool valid_config(const metalbear_config *config) {
     /* No account is required to start: a host exists before its first user,
      * and accounts arrive through createAccount. A negative drain timeout is
      * a typo, not "wait forever" (that is expressed by a large positive
      * value); refusing it avoids a hang nobody intended. */
+    if (config && config->trusted_client_ip_header &&
+        config->trusted_client_ip_header[0] &&
+        !is_http_header_token(config->trusted_client_ip_header)) {
+        LOG_ERROR("limits.trusted_client_ip_header is not a plain HTTP header "
+                  "name: '%s'",
+                  config->trusted_client_ip_header);
+        return false;
+    }
     return config && config->listen_address && config->data_directory &&
            config->service_did && config->user_domain &&
            config->drain_timeout_seconds >= 0 &&
@@ -1114,6 +1137,15 @@ metalbear_server *metalbear_server_start(const metalbear_config *config) {
     /* Apply rate limiting */
     if (server->rate_limiter)
         wf_xrpc_server_set_rate_limiter(server->xrpc, server->rate_limiter);
+    /* Opt-in: rate limits and request logs use this header's address instead
+     * of the socket peer. Off unless the operator names a header. */
+    if (config->trusted_client_ip_header &&
+        config->trusted_client_ip_header[0] &&
+        wf_xrpc_server_set_trusted_client_ip_header(
+            server->xrpc, config->trusted_client_ip_header) != WF_OK) {
+        LOG_ERROR("cannot set the trusted client address header");
+        goto fail;
+    }
 
     /* Single-tier, IP-keyed endpoint budgets that the framework enforces on
      * its own once attached — no handler-side code needed. Ownership of each

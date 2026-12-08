@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Added
+
+- MetalBear can now count each client separately behind a reverse proxy. Set `limits.trusted_client_ip_header` (or `METALBEAR_TRUSTED_CLIENT_IP_HEADER`) to the header your proxy overwrites with the real address, and rate limits use it instead of the proxy's address. It is off by default. See `docs/reverse-proxy.md`. ([#330](https://github.com/ewanc26/metalbear/issues/330))
+
 ### Fixed
 
 - I stopped the web sign-in page following a `redirect` link to another site. It now accepts only same-origin paths, and the consent page's external client link sets `noopener`. ([#342](https://github.com/ewanc26/metalbear/pull/342))

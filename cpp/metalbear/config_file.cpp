@@ -148,6 +148,7 @@ static std::string unescape_basic(const std::string &v) {
                                                                                \
     INT("limits.rate_limit", rate_limit)                                       \
     INT("limits.rate_limit_window_seconds", rate_limit_window)                 \
+    STR("limits.trusted_client_ip_header", trusted_client_ip_header)           \
     INT("limits.blob_upload_bytes", blob_upload_limit)                         \
     NONNEG("limits.repo_bytes", repo_byte_quota)                               \
     NONNEG("limits.blob_bytes", blob_byte_quota)                               \

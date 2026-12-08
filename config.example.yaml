@@ -157,6 +157,10 @@ limits:
   # will exceed without being abusive.
   rate_limit: 3000
   rate_limit_window_seconds: 60
+  # Header a reverse proxy overwrites with the real client address. Empty uses the
+  # socket peer. Only set it when the proxy overwrites the header on every request;
+  # see docs/reverse-proxy.md.
+  # trusted_client_ip_header: "X-Real-IP"
 
   # Maximum blob upload. 0 removes the cap, which makes an upload path a
   # disk-exhaustion lever; the reference uses 5 MB.
