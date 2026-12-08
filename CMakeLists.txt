@@ -163,7 +163,7 @@ else()
   FetchContent_Declare(
     wolfram
     GIT_REPOSITORY https://github.com/ewanc26/wolfram.git
-    GIT_TAG v0.51.0
+    GIT_TAG v0.56.0
     GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(wolfram)
   set(METALBEAR_WOLFRAM_ROOT "${wolfram_SOURCE_DIR}")
