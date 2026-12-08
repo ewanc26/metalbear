@@ -492,6 +492,20 @@ int main(void) {
                  "{\"did\":\"%s\",\"response\":{\"clientDataJSON\":\"%s\","
                  "\"attestationObject\":\"%s\"}}",
                  did, client_data_b64, attestation_b64);
+        /* From another site the same request is refused before the
+         * challenge is even looked at (#344). */
+        wf_http_header cross_hdr[3] = {
+            {"Cookie", cookie},
+            {"Origin", "https://evil.example"},
+            {"Sec-Fetch-Site", "cross-site"},
+        };
+        wf_response cross_verify = {0};
+        CHECK(oauth_post(client, base, "/oauth/passkey/register/verify",
+                         verify_body, cross_hdr, 3,
+                         &cross_verify) == WF_ERR_HTTP);
+        CHECK(cross_verify.status == 403);
+        wf_response_free(&cross_verify);
+
         wf_response verify_resp = {0};
         CHECK(oauth_post(client, base, "/oauth/passkey/register/verify",
                          verify_body, &hdr, 1, &verify_resp) == WF_ERR_HTTP);
@@ -672,6 +686,20 @@ int main(void) {
                          &other_hdr, 1, &bad_remove) == WF_ERR_HTTP);
         CHECK(bad_remove.status == 401);
         wf_response_free(&bad_remove);
+
+        /* A request from another site, with the owner's own cookie, is
+         * refused and removes nothing (#344). The good removal below still
+         * finds the passkey. */
+        wf_http_header cross_site_hdr[3] = {
+            {"Cookie", cookie},
+            {"Origin", "https://evil.example"},
+            {"Sec-Fetch-Site", "cross-site"},
+        };
+        wf_response cross_remove = {0};
+        CHECK(oauth_post(client, base, "/oauth/passkey/remove", remove_body,
+                         cross_site_hdr, 3, &cross_remove) == WF_ERR_HTTP);
+        CHECK(cross_remove.status == 403);
+        wf_response_free(&cross_remove);
 
         wf_response good_remove = {0};
         CHECK(oauth_post(client, base, "/oauth/passkey/remove", remove_body,
