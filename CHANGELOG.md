@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Security
+
+- I closed a gap in the browser's OAuth routes. Signing out, adding a passkey and removing one each acted on the device cookie alone, so a request from another site could do it. Those routes, and the trusted-device step of sign-in, now refuse a request the browser marks cross-site or whose `Origin` is not this server, with a 403. Requests with neither header, such as a native app's, are unchanged. See `docs/webui.md`. ([#344](https://github.com/ewanc26/metalbear/issues/344))
+
 ### Added
 
 - Every response that passes a rate limit now says what is left: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` and `RateLimit-Policy` come on admitted responses as well as on a 429, so a client can slow down before it is refused. Needs the Wolfram release that adds them. ([#256](https://github.com/ewanc26/metalbear/issues/256))

@@ -1533,6 +1533,36 @@ static void set_device_cookie(wf_xrpc_response *resp, const char *value,
  * whether a given kind of credential counts as "the account's own" is an
  * account-model question, not an OAuth-routing one.
  */
+/* True when `origin` is exactly `public_url` (with any trailing slash
+ * ignored). A browser sends Origin as scheme://host[:port] with no path, the
+ * same form the WebAuthn origin check above compares against. */
+static bool origin_is_public(const char *origin, const char *public_url) {
+    if (!origin || !public_url) return false;
+    size_t n = strlen(public_url);
+    while (n > 0 && public_url[n - 1] == '/') n--;
+    return strlen(origin) == n && strncmp(origin, public_url, n) == 0;
+}
+
+/* Refuses a cookie-authorised request that came from another site. A browser
+ * sends Sec-Fetch-Site on every request and Origin on every POST, so a request
+ * from another site shows in one of them. A client that sends neither (a native
+ * app, curl) is not a browser and is allowed, as before. An Origin of "null"
+ * (a sandboxed or opaque page) is refused too. Writes the 403 and returns
+ * true when the request is refused. */
+static bool refused_cross_site(const oauth_route_ctx *rctx,
+                               const wf_xrpc_request *req,
+                               wf_xrpc_response *resp) {
+    bool cross = req->sec_fetch_site_header &&
+                 strcmp(req->sec_fetch_site_header, "cross-site") == 0;
+    if (req->origin_header &&
+        !origin_is_public(req->origin_header, rctx->public_url))
+        cross = true;
+    if (cross)
+        wf_xrpc_response_set_error(resp, 403, "CrossSiteRequestRefused",
+                                   "This request came from another site");
+    return cross;
+}
+
 /*
  * Common tail of every path that ends in "the browser is now signed in as
  * `subject`" -- password sign-in and passkey authentication alike: mint a
@@ -1636,6 +1666,8 @@ static wf_status oauth_signin(void *ctx, const wf_xrpc_request *req,
         cJSON_GetObjectItemCaseSensitive(req->params, "authFactorToken");
     const cJSON *device =
         cJSON_GetObjectItemCaseSensitive(req->params, "trustedDeviceToken");
+    if (cJSON_IsString(device) && refused_cross_site(rctx, req, resp))
+        return WF_OK;
     switch (rctx->verify_second_factor(
         rctx->resolver_ctx, identifier->valuestring, req->client_ip,
         cJSON_IsString(factor) ? factor->valuestring : NULL,
@@ -1797,6 +1829,7 @@ static wf_status passkey_register_options(void *ctx, const wf_xrpc_request *req,
 static wf_status passkey_register_verify(void *ctx, const wf_xrpc_request *req,
                                          wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
+    if (refused_cross_site(rctx, req, resp)) return WF_OK;
     unsigned char *client_data = NULL, *attestation_object = NULL;
     size_t client_data_len = 0, attestation_object_len = 0;
     char *rp_id = NULL;
@@ -2283,6 +2316,7 @@ static wf_status passkey_list(void *ctx, const wf_xrpc_request *req,
 static wf_status passkey_remove(void *ctx, const wf_xrpc_request *req,
                                 wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
+    if (refused_cross_site(rctx, req, resp)) return WF_OK;
     if (!req->params || !cJSON_IsObject(req->params)) {
         wf_xrpc_response_set_error(resp, 400, "invalid_request",
                                    "Missing or invalid request body");
@@ -2415,6 +2449,7 @@ static wf_status oauth_session(void *ctx, const wf_xrpc_request *req,
 static wf_status oauth_signout(void *ctx, const wf_xrpc_request *req,
                                wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
+    if (refused_cross_site(rctx, req, resp)) return WF_OK;
     const char *only_subject = NULL;
     if (req->params && cJSON_IsObject(req->params)) {
         cJSON *did = cJSON_GetObjectItemCaseSensitive(req->params, "did");

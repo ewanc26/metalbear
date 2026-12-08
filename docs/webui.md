@@ -42,6 +42,7 @@ Today a browser holds a bearer token in local storage. A server-rendered page
 cannot read that, so the C pages need a cookie session:
 
 - `HttpOnly; Secure; SameSite=Lax` cookie, separate from the OAuth device cookie.
+- The sign-out, passkey register and passkey remove routes, and the trusted-device step of sign-in, refuse a request the browser marks `Sec-Fetch-Site: cross-site`, or whose `Origin` is not the public URL, with `403 CrossSiteRequestRefused`. A request with neither header is allowed, as a native client's is.
 - Sign-in re-checks the password and any second factor, as `createSession`
   does, and issues the same tokens internally.
 - Sensitive actions (turn two-factor off, change password, delete, import)

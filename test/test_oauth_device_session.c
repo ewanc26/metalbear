@@ -351,6 +351,35 @@ int main(void) {
         wf_response_free(&response);
     }
 
+    /* ---- (f2) a cross-site request cannot sign the browser out (#344) ----*/
+    if (device_cookie) {
+        /* Another origin, as a page on evil.example would send it. */
+        wf_http_header cross_origin[2] = {
+            {"Cookie", device_cookie},
+            {"Origin", "https://evil.example"},
+        };
+        CHECK(oauth_post(client, base, "/oauth/signout", "{}", cross_origin, 2,
+                         &response) == WF_ERR_HTTP);
+        CHECK(response.status == 403);
+        CHECK(response.set_cookie == NULL);
+        wf_response_free(&response);
+
+        /* The browser's own Fetch metadata says cross-site, even with no
+         * Origin header to check. */
+        wf_http_header cross_site[2] = {
+            {"Cookie", device_cookie},
+            {"Sec-Fetch-Site", "cross-site"},
+        };
+        CHECK(oauth_post(client, base, "/oauth/signout", "{}", cross_site, 2,
+                         &response) == WF_ERR_HTTP);
+        CHECK(response.status == 403);
+        wf_response_free(&response);
+
+        /* The refused requests changed nothing: step (g) still signs out
+         * with this same cookie, which it could not do if they had revoked it.
+         */
+    }
+
     /* ---- (g) signout revokes it ------------------------------------------*/
     if (device_cookie) {
         wf_http_header hdr = {"Cookie", device_cookie};
