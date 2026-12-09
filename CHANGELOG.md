@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Security
+
+- The routes that act on a device session cookie (`/oauth/signout`, the passkey register and remove routes, and the trusted-device sign-in) now refuse a request that a browser marks cross-site, or whose `Origin` is not the public origin. Requests without those headers are unchanged. ([#344](https://github.com/ewanc26/metalbear/issues/344))
+
 ### Added
 
 - Every response that passes a rate limit now says what is left: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` and `RateLimit-Policy` come on admitted responses as well as on a 429, so a client can slow down before it is refused. Needs the Wolfram release that adds them. ([#256](https://github.com/ewanc26/metalbear/issues/256))

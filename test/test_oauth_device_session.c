@@ -351,6 +351,32 @@ int main(void) {
         wf_response_free(&response);
     }
 
+    /* ---- (f2) a cross-site signout is refused and revokes nothing ---------*/
+    if (device_cookie) {
+        wf_http_header xs[2] = {{"Cookie", device_cookie},
+                                {"Sec-Fetch-Site", "cross-site"}};
+        (void)oauth_post(client, base, "/oauth/signout", "{}", xs, 2,
+                         &response);
+        CHECK(response.status == 403);
+        wf_response_free(&response);
+
+        wf_http_header foreign[2] = {{"Cookie", device_cookie},
+                                     {"Origin", "https://evil.example"}};
+        (void)oauth_post(client, base, "/oauth/signout", "{}", foreign, 2,
+                         &response);
+        CHECK(response.status == 403);
+        wf_response_free(&response);
+
+        /* Still signed in: the authorize redirect carries no login prompt. */
+        wf_http_header still[1] = {{"Cookie", device_cookie}};
+        (void)wf_http_get_with_headers(client, authorize_url, still, 1,
+                                       &response);
+        CHECK(response.location == NULL ||
+              strncmp(response.location, "/oauth/consent?",
+                      strlen("/oauth/consent?")) == 0);
+        wf_response_free(&response);
+    }
+
     /* ---- (g) signout revokes it ------------------------------------------*/
     if (device_cookie) {
         wf_http_header hdr = {"Cookie", device_cookie};
