@@ -56,6 +56,65 @@ static char *url_escape(const char *value) {
     return curl_easy_escape(NULL, value, 0);
 }
 
+/* The origin a browser would send for public_url: scheme://host, with the
+ * port only when it is not the scheme's default. Caller frees. NULL when
+ * public_url is unset or does not parse. */
+static char *public_origin(const char *public_url) {
+    if (!public_url || !public_url[0]) return NULL;
+    CURLU *u = curl_url();
+    if (!u) return NULL;
+    char *scheme = NULL, *host = NULL, *port = NULL, *out = NULL;
+    if (curl_url_set(u, CURLUPART_URL, public_url, 0) == CURLUE_OK &&
+        curl_url_get(u, CURLUPART_SCHEME, &scheme, 0) == CURLUE_OK &&
+        curl_url_get(u, CURLUPART_HOST, &host, 0) == CURLUE_OK) {
+        bool default_port = true;
+        if (curl_url_get(u, CURLUPART_PORT, &port, CURLU_DEFAULT_PORT) ==
+                CURLUE_OK &&
+            port) {
+            default_port = (strcmp(scheme, "https") == 0 &&
+                            strcmp(port, "443") == 0) ||
+                           (strcmp(scheme, "http") == 0 && strcmp(port, "80") == 0);
+        }
+        size_t n = strlen(scheme) + strlen(host) + (port ? strlen(port) : 0) + 8;
+        out = malloc(n);
+        if (out) {
+            if (default_port)
+                snprintf(out, n, "%s://%s", scheme, host);
+            else
+                snprintf(out, n, "%s://%s:%s", scheme, host, port);
+        }
+    }
+    if (scheme) curl_free(scheme);
+    if (host) curl_free(host);
+    if (port) curl_free(port);
+    curl_url_cleanup(u);
+    return out;
+}
+
+/* True when a browser says this request came from another site. Sec-Fetch-Site
+ * is the strongest signal. Origin, when a browser sends it, must match the
+ * public origin. A request with neither header (a native client, a server
+ * call) is not cross-site. SameSite=Lax already keeps the device cookie off
+ * cross-site POSTs; this closes the same-site and older-browser gaps. */
+static bool cross_site_request(const oauth_route_ctx *rctx,
+                               const wf_xrpc_request *req) {
+    if (req->sec_fetch_site_header &&
+        strcasecmp(req->sec_fetch_site_header, "cross-site") == 0)
+        return true;
+    if (req->origin_header && req->origin_header[0]) {
+        char *expected = public_origin(rctx->public_url);
+        bool same = expected && strcasecmp(expected, req->origin_header) == 0;
+        free(expected);
+        return !same;
+    }
+    return false;
+}
+
+static void refuse_cross_site(wf_xrpc_response *resp) {
+    wf_xrpc_response_set_error(resp, 403, "Forbidden",
+                               "Cross-site request refused");
+}
+
 /* Extract just the host from rctx->public_url (e.g. "bear1.croft.click" from
  * "https://bear1.croft.click") -- WebAuthn's RP ID is a bare hostname, no
  * scheme or port, unlike the origin check further down which wants the
@@ -1593,6 +1652,10 @@ static wf_status finish_device_signin(oauth_route_ctx *rctx,
 static wf_status oauth_signin(void *ctx, const wf_xrpc_request *req,
                               wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
+    if (req->cookie_header && req->cookie_header[0] && cross_site_request(rctx, req)) {
+        refuse_cross_site(resp);
+        return WF_OK;
+    }
     if (!req->params || !cJSON_IsObject(req->params)) {
         wf_xrpc_response_set_error(resp, 400, "invalid_request",
                                    "Missing or invalid request body");
@@ -1692,6 +1755,10 @@ static bool device_session_authorizes(oauth_route_ctx *rctx,
 static wf_status passkey_register_options(void *ctx, const wf_xrpc_request *req,
                                           wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
+    if (cross_site_request(rctx, req)) {
+        refuse_cross_site(resp);
+        return WF_OK;
+    }
     if (!req->params || !cJSON_IsObject(req->params)) {
         wf_xrpc_response_set_error(resp, 400, "invalid_request",
                                    "Missing or invalid request body");
@@ -1797,6 +1864,10 @@ static wf_status passkey_register_options(void *ctx, const wf_xrpc_request *req,
 static wf_status passkey_register_verify(void *ctx, const wf_xrpc_request *req,
                                          wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
+    if (cross_site_request(rctx, req)) {
+        refuse_cross_site(resp);
+        return WF_OK;
+    }
     unsigned char *client_data = NULL, *attestation_object = NULL;
     size_t client_data_len = 0, attestation_object_len = 0;
     char *rp_id = NULL;
@@ -2283,6 +2354,10 @@ static wf_status passkey_list(void *ctx, const wf_xrpc_request *req,
 static wf_status passkey_remove(void *ctx, const wf_xrpc_request *req,
                                 wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
+    if (cross_site_request(rctx, req)) {
+        refuse_cross_site(resp);
+        return WF_OK;
+    }
     if (!req->params || !cJSON_IsObject(req->params)) {
         wf_xrpc_response_set_error(resp, 400, "invalid_request",
                                    "Missing or invalid request body");
@@ -2415,6 +2490,10 @@ static wf_status oauth_session(void *ctx, const wf_xrpc_request *req,
 static wf_status oauth_signout(void *ctx, const wf_xrpc_request *req,
                                wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
+    if (cross_site_request(rctx, req)) {
+        refuse_cross_site(resp);
+        return WF_OK;
+    }
     const char *only_subject = NULL;
     if (req->params && cJSON_IsObject(req->params)) {
         cJSON *did = cJSON_GetObjectItemCaseSensitive(req->params, "did");
