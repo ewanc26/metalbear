@@ -355,7 +355,8 @@ int main(void) {
     if (device_cookie) {
         wf_http_header xs[2] = {{"Cookie", device_cookie},
                                 {"Sec-Fetch-Site", "cross-site"}};
-        (void)oauth_post(client, base, "/oauth/signout", "{}", xs, 2, &response);
+        (void)oauth_post(client, base, "/oauth/signout", "{}", xs, 2,
+                         &response);
         CHECK(response.status == 403);
         wf_response_free(&response);
 

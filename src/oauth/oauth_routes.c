@@ -71,11 +71,12 @@ static char *public_origin(const char *public_url) {
         if (curl_url_get(u, CURLUPART_PORT, &port, CURLU_DEFAULT_PORT) ==
                 CURLUE_OK &&
             port) {
-            default_port = (strcmp(scheme, "https") == 0 &&
-                            strcmp(port, "443") == 0) ||
-                           (strcmp(scheme, "http") == 0 && strcmp(port, "80") == 0);
+            default_port =
+                (strcmp(scheme, "https") == 0 && strcmp(port, "443") == 0) ||
+                (strcmp(scheme, "http") == 0 && strcmp(port, "80") == 0);
         }
-        size_t n = strlen(scheme) + strlen(host) + (port ? strlen(port) : 0) + 8;
+        size_t n =
+            strlen(scheme) + strlen(host) + (port ? strlen(port) : 0) + 8;
         out = malloc(n);
         if (out) {
             if (default_port)
@@ -1652,7 +1653,8 @@ static wf_status finish_device_signin(oauth_route_ctx *rctx,
 static wf_status oauth_signin(void *ctx, const wf_xrpc_request *req,
                               wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
-    if (req->cookie_header && req->cookie_header[0] && cross_site_request(rctx, req)) {
+    if (req->cookie_header && req->cookie_header[0] &&
+        cross_site_request(rctx, req)) {
         refuse_cross_site(resp);
         return WF_OK;
     }
