@@ -116,16 +116,16 @@ The image serves the built frontend at `/`, with the C landing page at
 build. The frontend is described under [Frontend](#frontend).
 
 Three variants are published, each under three kinds of tag: the exact
-version (`0.43.0`), the minor (`0.43`, which follows its latest patch), and
+version (`0.68.2`), the minor (`0.68`, which follows its latest patch), and
 `latest`, which only ever points at the newest stable release:
 
 | Tag | Base | Size | Platforms |
 | --- | --- | --- | --- |
-| `latest`, `0.43`, `0.43.0` | Debian bookworm-slim | ~168 MB | `amd64`, `arm64` |
-| `latest-alpine`, `0.43-alpine`, `0.43.0-alpine` | Alpine 3.21 (musl) | ~40 MB | `amd64`, `arm64`, `arm/v7` |
-| `latest-dev`, `0.43-dev`, `0.43.0-dev` | Debian + toolchain | ~1.2 GB | `amd64`, `arm64` |
+| `latest`, `0.68`, `0.68.2` | Debian bookworm-slim | ~168 MB | `amd64`, `arm64` |
+| `latest-alpine`, `0.68-alpine`, `0.68.2-alpine` | Alpine 3.21 (musl) | ~40 MB | `amd64`, `arm64`, `arm/v7` |
+| `latest-dev`, `0.68-dev`, `0.68.2-dev` | Debian + toolchain | ~1.2 GB | `amd64`, `arm64` |
 
-A version tag is never moved once it is published, so pinning `0.43.0` gets
+A version tag is never moved once it is published, so pinning `0.68.2` gets
 you the same image every time; each release's notes list the digests. There
 is no ARMv6 image, so a Raspberry Pi 1B or Zero builds from source (see
 [docs/pi1-hardware-validation.md](docs/pi1-hardware-validation.md)). The
@@ -135,12 +135,12 @@ To upgrade, pull the new tag and recreate the container with the same volume;
 the data lives in `/data`, not in the image:
 
 ```sh
-docker pull ghcr.io/ewanc26/metalbear:0.43
+docker pull ghcr.io/ewanc26/metalbear:0.68
 docker stop metalbear && docker rm metalbear
 docker run -d --name metalbear -p 2583:2583 -v metalbear-data:/data \
   -e METALBEAR_SERVICE_DID=did:web:pds.example.com \
   -e METALBEAR_USER_DOMAIN=.pds.example.com \
-  ghcr.io/ewanc26/metalbear:0.43
+  ghcr.io/ewanc26/metalbear:0.68
 ```
 
 The databases are migrated in place on startup, and an older image is not
@@ -152,7 +152,7 @@ the old image if the check fails:
 
 ```sh
 scripts/container-update.sh snapshot
-scripts/container-update.sh upgrade ghcr.io/ewanc26/metalbear:0.43
+scripts/container-update.sh upgrade ghcr.io/ewanc26/metalbear:0.68
 scripts/container-update.sh rollback   # back to the image before the last upgrade
 ```
 
