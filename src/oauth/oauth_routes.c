@@ -1653,15 +1653,11 @@ static wf_status finish_device_signin(oauth_route_ctx *rctx,
 static wf_status oauth_signin(void *ctx, const wf_xrpc_request *req,
                               wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
-    /* A device cookie or a trusted-device token lets this sign-in skip the
-     * password or second factor, so a cross-site request carrying either is
-     * refused before either is checked (#344). */
-    bool has_device_cookie = req->cookie_header && req->cookie_header[0];
-    bool has_trusted_token = req->params && cJSON_IsObject(req->params) &&
-                             cJSON_IsString(cJSON_GetObjectItemCaseSensitive(
-                                 req->params, "trustedDeviceToken"));
-    if ((has_device_cookie || has_trusted_token) &&
-        cross_site_request(rctx, req)) {
+    /* The web sign-in form is always same-origin, so a cross-site sign-in is
+     * refused before the password, the second factor or any device cookie or
+     * trusted-device token is checked (#344). Requests with neither header
+     * (native clients, servers) are unchanged. */
+    if (cross_site_request(rctx, req)) {
         refuse_cross_site(resp);
         return WF_OK;
     }

@@ -9,7 +9,7 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Security
 
-- The routes that act on a device session cookie (`/oauth/signout`, the passkey register and remove routes, and the trusted-device sign-in) now refuse a request that a browser marks cross-site, or whose `Origin` is not the public origin. Requests without those headers are unchanged. ([#344](https://github.com/ewanc26/metalbear/issues/344), [#362](https://github.com/ewanc26/metalbear/pull/362))
+- The routes that act on a device session cookie (`/oauth/signout`, the passkey register and remove routes, and `/oauth/signin`, for password sign-in as well as the trusted-device step) now refuse a request that a browser marks cross-site, or whose `Origin` is not the public origin. Requests without those headers are unchanged. ([#344](https://github.com/ewanc26/metalbear/issues/344), [#362](https://github.com/ewanc26/metalbear/pull/362))
 
 ### Added
 
