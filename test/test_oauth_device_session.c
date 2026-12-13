@@ -278,6 +278,19 @@ int main(void) {
         wf_response_free(&response);
     }
 
+    /* ---- (b2) the right password from another site is refused -----------*/
+    {
+        const char *body = "{\"identifier\":\"victim.example.com\","
+                           "\"password\":\"victim-secret-pw\"}";
+        wf_http_header cross[2] = {{"Origin", "https://evil.example"},
+                                   {"Sec-Fetch-Site", "cross-site"}};
+        CHECK(oauth_post(client, base, "/oauth/signin", body, cross, 2,
+                         &response) == WF_ERR_HTTP);
+        CHECK(response.status == 403);
+        CHECK(response.set_cookie == NULL);
+        wf_response_free(&response);
+    }
+
     /* ---- (c) an app password must not open a device session ------------ */
     if (victim_app_password) {
         char body[256];
