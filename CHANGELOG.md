@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Changed
+
+- Wolfram is pinned to v0.59.0, which makes `wf_xrpc_client_set_proxy` refuse a bare DID. The one test that relied on that is kept by sending the header by hand.
+
 ### Security
 
 - The routes that act on a device session cookie (`/oauth/signout`, the passkey register and remove routes, and `/oauth/signin`, for password sign-in as well as the trusted-device step) now refuse a request that a browser marks cross-site, or whose `Origin` is not the public origin. Requests without those headers are unchanged. ([#344](https://github.com/ewanc26/metalbear/issues/344), [#362](https://github.com/ewanc26/metalbear/pull/362), [#363](https://github.com/ewanc26/metalbear/pull/363))
