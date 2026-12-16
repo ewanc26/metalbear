@@ -281,11 +281,20 @@ int main(void) {
             /* A bare DID with no `#service` must be refused cleanly too: it
              * is a real client shape, and the service-id alias lookup used
              * on the allowlist path must not dereference a NULL id. */
-            CHECK(wf_xrpc_client_set_proxy(
-                      client, "did:web:labeler.example.com") == WF_OK);
+            /* wf_xrpc_client_set_proxy refuses to send one, so the header is
+             * set by hand. */
+            char bare_url[128], bare_auth[1024];
+            snprintf(bare_url, sizeof(bare_url),
+                     "%s/xrpc/chat.bsky.convo.listConvos", base);
+            snprintf(bare_auth, sizeof(bare_auth), "Bearer %s", access_token);
+            wf_http_header bare_headers[] = {
+                {"Authorization", bare_auth},
+                {"atproto-proxy", "did:web:labeler.example.com"},
+            };
+            CHECK(wf_xrpc_client_set_proxy(client, NULL) == WF_OK);
             wf_response bare_did = {0};
-            st = wf_xrpc_query(client, "chat.bsky.convo.listConvos", NULL,
-                               &bare_did);
+            st = wf_http_get_with_headers(client, bare_url, bare_headers, 2,
+                                          &bare_did);
             CHECK(st == WF_ERR_HTTP);
             CHECK(bare_did.status == 403);
             wf_response_free(&bare_did);
