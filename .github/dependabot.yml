@@ -16,6 +16,12 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # Expo SDK 58 targets react-native 0.88.x. Hold react-native at 0.89 and
+    # later until Expo SDK targets a newer minor. Remove this ignore then, with
+    # a type-check, a bundle and a device or simulator run.
+    ignore:
+      - dependency-name: "react-native"
+        versions: [">= 0.89"]
     # Explicit labels stop Dependabot from creating its own defaults
     # (dependencies, javascript), which are not in .github/labels.yml and
     # fail flow / labels and metadata. Keep these in the canonical taxonomy.
