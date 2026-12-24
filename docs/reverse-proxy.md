@@ -23,12 +23,12 @@ To count each client separately, name the header your proxy sets to the real add
 trusted_client_ip_header = "X-Real-IP"
 ```
 
-or `METALBEAR_TRUSTED_CLIENT_IP_HEADER=X-Real-IP`. The header is then used for rate limits and request logs in place of the socket address. If the request has no such header, or it is empty, MetalBear falls back to the socket address. The value must be a plain HTTP header name, and MetalBear refuses to start on anything else.
+or `METALBEAR_TRUSTED_CLIENT_IP_HEADER=X-Real-IP`. The header is then used for rate limits in place of the socket address. If the request has no such header, or it is empty, MetalBear falls back to the socket address. The value must be a plain HTTP header name, and MetalBear refuses to start on anything else.
 
 This is only safe when both of these hold:
 
 - **The proxy overwrites the header on every request.** The configuration below does this with `proxy_set_header X-Real-IP $remote_addr;`, which replaces any value a client sent. A proxy that only appends to the header, as `$proxy_add_x_forwarded_for` does, leaves the client's own first entry in place, and MetalBear reads the first entry of a list. Do not point `trusted_client_ip_header` at `X-Forwarded-For` unless the proxy replaces it.
-- **Clients cannot reach MetalBear except through the proxy.** MetalBear listens on loopback, so this holds when nothing else forwards to its port. If a client can connect to it directly, it can send any address it likes.
+- **Clients cannot reach MetalBear except through the proxy.** A native install listens on loopback by default, so this holds when nothing else forwards to its port. The container images are different: they set `METALBEAR_LISTEN=0.0.0.0`, so publish the port only where the proxy can reach it (for a proxy on the same host, `-p 127.0.0.1:2583:2583`; for a proxy in a container, a private network with no published port). If a client can connect to MetalBear directly, it can send any address it likes.
 
 Leave the setting empty unless both hold. Turning it on also changes what the AppView sees: MetalBear sends the address it uses as `X-Forwarded-For` on proxied AppView requests, so the AppView will see the real client address.
 
@@ -89,7 +89,7 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 120s;
     }
@@ -119,7 +119,7 @@ The first and last commands must fail to connect. The middle two must report a n
 
 ## Tested
 
-The two configuration blocks above were run as written on one macOS host, with these versions:
+The two main configuration blocks above, without the `X-Real-IP` line, were run on one macOS host, with these versions:
 
 - Caddy 2.11.9
 - nginx 1.31.10, built against OpenSSL 4.1.0

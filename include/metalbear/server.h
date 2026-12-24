@@ -170,8 +170,8 @@ typedef struct metalbear_config {
     int64_t rate_limit;
     int64_t rate_limit_window;
     /* Header a reverse proxy sets to the real client address (for example
-     * "CF-Connecting-IP" or "X-Real-IP"). When empty, rate limits and request
-     * logs use the socket peer, which behind a proxy is always the proxy.
+     * "CF-Connecting-IP" or "X-Real-IP"). When empty, rate limits use the
+     * socket peer, which behind a proxy is always the proxy.
      * Only safe when the proxy overwrites this header on every request; see
      * docs/reverse-proxy.md. Must be an HTTP header token. */
     const char *trusted_client_ip_header;
