@@ -101,6 +101,12 @@ static void test_header_keys_the_budget(void) {
     /* A list value keys on its first entry, as Wolfram documents. */
     CHECK(get_with_forwarded(client, base, "X-Real-IP",
                              "198.51.100.2, 10.0.0.9") == 1);
+    /* That spent B's second request, so B on its own is now refused. */
+    CHECK(get_with_forwarded(client, base, "X-Real-IP", "198.51.100.2") == 0);
+    /* Without the configured header the socket peer is charged. */
+    CHECK(get_with_forwarded(client, base, "X-Other", "198.51.100.3") == 1);
+    CHECK(get_with_forwarded(client, base, "X-Other", "198.51.100.4") == 1);
+    CHECK(get_with_forwarded(client, base, "X-Other", "198.51.100.5") == 0);
 
     wf_xrpc_client_free(client);
     metalbear_server_free(server);
