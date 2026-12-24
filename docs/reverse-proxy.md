@@ -1,6 +1,6 @@
 # Reverse proxy and TLS
 
-MetalBear does not terminate TLS. It listens on loopback (`[server] listen = "127.0.0.1"`, port `2583`), and a reverse proxy in front of it does the TLS, forwards the requests and carries WebSocket upgrades for the firehose. This page gives a working configuration for Caddy and nginx, the TLS settings it uses, and how to check the result.
+MetalBear does not terminate TLS. A native install listens on loopback (`[server] listen = "127.0.0.1"`, port `2583`), and a reverse proxy in front of it does the TLS, forwards the requests and carries WebSocket upgrades for the firehose. This page gives a working configuration for Caddy and nginx, the TLS settings it uses, and how to check the result.
 
 The examples assume the public hostname is `pds.example.com`, matching `public_url` in `config.example.toml`. Replace it with your own.
 
@@ -14,7 +14,7 @@ The examples assume the public hostname is `pds.example.com`, matching `public_u
 
 ## Client addresses and rate limits
 
-By default MetalBear rate-limits by the address of the socket that connects to it. It does not read `X-Forwarded-For` or any other forwarded header. Behind a proxy on loopback, every client arrives from `127.0.0.1`, so all clients share one `[limits] rate_limit` budget, and one busy client can use up the budget for everyone.
+By default MetalBear rate-limits by the address of the socket that connects to it. It does not read `X-Forwarded-For` or any other forwarded header. Behind a proxy, every client arrives from the proxy's address, so all clients share one `[limits] rate_limit` budget, and one busy client can use up the budget for everyone. The fixed per-route budgets, such as those for `createAccount` and `uploadBlob`, are shared in the same way.
 
 To count each client separately, name the header your proxy sets to the real address:
 
@@ -28,7 +28,7 @@ or `METALBEAR_TRUSTED_CLIENT_IP_HEADER=X-Real-IP`. The header is then used for r
 This is only safe when both of these hold:
 
 - **The proxy overwrites the header on every request.** The configuration below does this with `proxy_set_header X-Real-IP $remote_addr;`, which replaces any value a client sent. A proxy that only appends to the header, as `$proxy_add_x_forwarded_for` does, leaves the client's own first entry in place, and MetalBear reads the first entry of a list. Do not point `trusted_client_ip_header` at `X-Forwarded-For` unless the proxy replaces it.
-- **Clients cannot reach MetalBear except through the proxy.** A native install listens on loopback by default, so this holds when nothing else forwards to its port. The container images are different: they set `METALBEAR_LISTEN=0.0.0.0`, so publish the port only where the proxy can reach it (for a proxy on the same host, `-p 127.0.0.1:2583:2583`; for a proxy in a container, a private network with no published port). If a client can connect to MetalBear directly, it can send any address it likes.
+- **Clients cannot reach MetalBear except through the proxy.** A native install listens on loopback by default, so this holds when nothing else forwards to its port. The container images are different: they set `METALBEAR_LISTEN=0.0.0.0`, so publish the port only where the proxy can reach it (for a proxy on the same host, `-p 127.0.0.1:2583:2583`; for a proxy in a container, a private network with no published port, with the proxy forwarding to the MetalBear container's name instead of `127.0.0.1`). With host networking there is no port to publish, so set `METALBEAR_LISTEN=127.0.0.1`. If a client can connect to MetalBear directly, it can send any address it likes.
 
 Leave the setting empty unless both hold. Turning it on also changes what the AppView sees: MetalBear sends the address it uses as `X-Forwarded-For` on proxied AppView requests, so the AppView will see the real client address.
 

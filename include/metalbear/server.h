@@ -172,8 +172,10 @@ typedef struct metalbear_config {
     /* Header a reverse proxy sets to the real client address (for example
      * "CF-Connecting-IP" or "X-Real-IP"). When empty, rate limits use the
      * socket peer, which behind a proxy is always the proxy.
-     * Only safe when the proxy overwrites this header on every request; see
-     * docs/reverse-proxy.md. Must be an HTTP header token. */
+     * The same address is sent to the AppView. Only safe when
+     * the proxy overwrites this header on every request and clients cannot
+     * reach the server directly; see docs/reverse-proxy.md. Must be an HTTP
+     * header token. */
     const char *trusted_client_ip_header;
     /* Resolved DID documents are cached for `did_cache_ttl_seconds` across
      * `did_cache_entries` slots. Zero uses the defaults (300s, 64). Without a

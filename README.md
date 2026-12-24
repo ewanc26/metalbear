@@ -737,7 +737,10 @@ Behind a reverse proxy every client arrives from the proxy's address, so they
 all share one budget. `limits.trusted_client_ip_header` (or
 `METALBEAR_TRUSTED_CLIENT_IP_HEADER`) names a header the proxy sets to the real
 address, and rate limits then count each client separately. It is off by
-default, and only safe when the proxy overwrites that header on every request.
+default, and only safe when the proxy overwrites that header on every request and
+clients cannot reach MetalBear except through the proxy. The `-p 2583:2583` in
+the container examples publishes on every interface, so change it before turning
+this on.
 See [`docs/reverse-proxy.md`](docs/reverse-proxy.md).
 
 ## Security boundary
