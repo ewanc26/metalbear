@@ -158,8 +158,8 @@ rate_limit                = 3000
 rate_limit_window_seconds = 60
 # Header a reverse proxy sets to the real client address, so each client gets its
 # own budget instead of sharing the proxy's. Empty (the default) uses the socket
-# peer. Only set it when the proxy overwrites the header on every request; see
-# docs/reverse-proxy.md.
+# peer. Only set it when the proxy overwrites the header on every request and
+# clients cannot reach MetalBear directly; see docs/reverse-proxy.md.
 # trusted_client_ip_header = "X-Real-IP"
 
 # Maximum blob upload. 0 removes the cap, which makes an upload path a
