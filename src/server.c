@@ -1137,8 +1137,8 @@ metalbear_server *metalbear_server_start(const metalbear_config *config) {
     /* Apply rate limiting */
     if (server->rate_limiter)
         wf_xrpc_server_set_rate_limiter(server->xrpc, server->rate_limiter);
-    /* Opt-in: rate limits and request logs use this header's address instead
-     * of the socket peer. Off unless the operator names a header. */
+    /* Opt-in: rate limits use this header's address instead of the socket
+     * peer. Off unless the operator names a header. */
     if (config->trusted_client_ip_header &&
         config->trusted_client_ip_header[0] &&
         wf_xrpc_server_set_trusted_client_ip_header(
