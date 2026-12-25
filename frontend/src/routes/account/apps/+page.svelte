@@ -60,7 +60,7 @@
 <main class="page">
 	<h1 class="page-title">Connected apps</h1>
 	<p class="page-lede">
-		Applications you've authorized via OAuth to access your account. Disconnecting an app ends its
+		Applications you've authorised via OAuth to access your account. Disconnecting an app ends its
 		access immediately, rather than waiting for its current token to expire.
 	</p>
 

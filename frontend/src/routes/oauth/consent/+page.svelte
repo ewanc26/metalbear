@@ -155,12 +155,12 @@
 		expired: {
 			heading: 'This request has expired',
 			message:
-				'Authorization requests are only valid for a few minutes. Go back to the application and try connecting again.'
+				'Authorisation requests are only valid for a few minutes. Go back to the application and try connecting again.'
 		},
 		client_mismatch: {
 			heading: "This link isn't valid",
 			message:
-				"This authorization link doesn't match the application that started it. Go back to the application and try connecting again."
+				"This authorisation link doesn't match the application that started it. Go back to the application and try connecting again."
 		},
 		invalid_request: {
 			heading: 'Missing information',
@@ -175,16 +175,16 @@
 </script>
 
 <svelte:head>
-	<title>Authorize application — MetalBear</title>
+	<title>Authorise application — MetalBear</title>
 </svelte:head>
 
 {#if redirecting}
 	<RedirectingView
-		title={redirectRejected ? 'Sign-in canceled' : 'Sign-in complete'}
+		title={redirectRejected ? 'Sign-in cancelled' : 'Sign-in complete'}
 		redirectUrl={redirectUri || '/'}
 	/>
 {:else}
-	<AuthShell title="Authorize" subtitle="Grant access to your account">
+	<AuthShell title="Authorise" subtitle="Grant access to your account">
 		{#if loading}
 			<p class="text-sm text-slate-400">Loading…</p>
 		{:else if !clientId || !requestUri}
@@ -224,7 +224,7 @@
 			</div>
 		{:else if needsIdentifier}
 			<div>
-				<h2 class="mb-2 text-lg font-semibold text-white">Sign in to authorize</h2>
+				<h2 class="mb-2 text-lg font-semibold text-white">Sign in to authorise</h2>
 				<p class="mb-4 text-sm text-slate-400">
 					An application is requesting access to an account on this server. Enter your handle or DID
 					to continue.
@@ -347,7 +347,7 @@
 
 				<div class="flex gap-3">
 					<button onclick={handleApprove} disabled={confirming} class="btn-primary flex-1 py-2.5">
-						{confirming ? 'Authorizing…' : 'Approve'}
+						{confirming ? 'Authorising…' : 'Approve'}
 					</button>
 					<button
 						onclick={handleDeny}
