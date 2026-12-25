@@ -59,7 +59,7 @@
 <main class="page">
 	<h1 class="page-title">Active devices</h1>
 	<p class="page-lede">
-		Browsers currently signed in to your account for authorizing OAuth apps. Signing a device out
+		Browsers currently signed in to your account for authorising OAuth apps. Signing a device out
 		here does not affect your regular login sessions on this site.
 	</p>
 
