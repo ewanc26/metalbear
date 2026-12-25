@@ -13,6 +13,8 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Security
 
+- Updated `cross-spawn` in the admin app and the development `minimatch` in the web frontend to patched releases. ([#381](https://github.com/ewanc26/metalbear/pull/381))
+
 - The routes that act on a device session cookie (`/oauth/signout`, the passkey register and remove routes, and `/oauth/signin`, for password sign-in as well as the trusted-device step) now refuse a request that a browser marks cross-site, or whose `Origin` is not the public origin. Requests without those headers are unchanged. ([#344](https://github.com/ewanc26/metalbear/issues/344), [#362](https://github.com/ewanc26/metalbear/pull/362), [#363](https://github.com/ewanc26/metalbear/pull/363))
 
 ### Added
