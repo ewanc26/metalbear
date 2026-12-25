@@ -9,6 +9,7 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Changed
 
+- The sign-in and account pages now use British spelling, so it's "Authorise" and "cancelled". ([#384](https://github.com/ewanc26/metalbear/pull/384))
 - Wolfram is pinned to v0.59.0, which makes `wf_xrpc_client_set_proxy` refuse a bare DID. The one test that relied on that is kept by sending the header by hand. ([#367](https://github.com/ewanc26/metalbear/pull/367))
 
 ### Security
