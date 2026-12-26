@@ -28,6 +28,8 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Fixed
 
+- A relay answering `requestCrawl` with HTTP 429 is now logged as rate limiting, with any retry time it gave, rather than as a plain failure, and a refused forwarded `requestCrawl` is now logged too. ([#388](https://github.com/ewanc26/metalbear/issues/388))
+
 - I stopped the web sign-in page following a `redirect` link to another site. It now accepts only same-origin paths, and the consent page's external client link sets `noopener`. ([#342](https://github.com/ewanc26/metalbear/pull/342))
 
 ## [0.68.2] - 2026-12-04
