@@ -89,7 +89,23 @@ fi
 # Serialise maintenance commands on this data dir. The daemon does not take
 # this lock; the health check above is what rules out a running instance.
 exec 9>"$DATA_DIR/.maintenance.lock"
-flock -n 9 || fail "another maintenance command holds the lock on $DATA_DIR"
+held="another maintenance command holds the lock on $DATA_DIR"
+if command -v flock >/dev/null; then
+  flock -n 9 || fail "$held"
+elif command -v perl >/dev/null; then
+  # macOS has no flock command. Perl takes the same flock(2) lock on the shell's
+  # descriptor, so it lasts after Perl exits, until the helper does.
+  lock_status=0
+  perl -MFcntl=:flock -MErrno -e '
+    open(my $fh, ">&=", 9) or exit 2;
+    flock($fh, LOCK_EX | LOCK_NB) and exit 0;
+    exit($!{EWOULDBLOCK} ? 1 : 2);
+  ' || lock_status=$?
+  [[ $lock_status -ne 1 ]] || fail "$held"
+  [[ $lock_status -eq 0 ]] || fail "could not lock $DATA_DIR/.maintenance.lock"
+else
+  fail "cannot lock $DATA_DIR: neither flock nor perl is installed"
+fi
 
 NEEDS_CONFIRM=0
 case "$COMMAND" in
