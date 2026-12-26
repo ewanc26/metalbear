@@ -589,6 +589,13 @@ Scope enforcement is applied at the authentication layer for
 Tokens with the `atproto` static scope or a wildcard repo scope with all
 actions retain full access.
 
+A pushed authorisation request must name a `redirect_uri` listed in the
+client's metadata document, which is fetched from its `client_id` and must be
+served directly with status 200. `http://localhost` development clients follow
+the specification's loopback rules instead.
+
+Chat (`chat.bsky.*`) methods need a privileged app password.
+
 ## Account Management
 
 - `com.atproto.server.requestAccountDelete` - Request account deletion with

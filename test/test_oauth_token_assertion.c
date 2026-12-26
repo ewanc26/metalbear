@@ -193,7 +193,14 @@ static char *client_jwk_json(EC_KEY *ec, const char *kid) {
 
 /* Client metadata stub (local MHD server)                            */
 
-enum { METADATA_JWKS, METADATA_JWKS_URI, METADATA_NONE, METADATA_BROKEN };
+enum {
+    METADATA_JWKS,
+    METADATA_JWKS_URI,
+    METADATA_NONE,
+    METADATA_BROKEN,
+    METADATA_PUBLIC,
+    METADATA_OTHER_ID
+};
 
 static struct {
     int auth_method;
@@ -260,6 +267,15 @@ static enum MHD_Result metadata_handler(void *cls, struct MHD_Connection *conn,
                  stub.base, stub.jwks);
     } else if (stub.auth_method == METADATA_BROKEN) {
         return send_json(conn, 200, "not json at all");
+    } else if (stub.auth_method == METADATA_PUBLIC ||
+               stub.auth_method == METADATA_OTHER_ID) {
+        snprintf(body, sizeof(body),
+                 "{\"client_id\":\"%s/%s\","
+                 "\"token_endpoint_auth_method\":\"none\","
+                 "\"redirect_uris\":[\"https://client.example/callback\"]}",
+                 stub.base,
+                 stub.auth_method == METADATA_PUBLIC ? "metadata.json"
+                                                     : "other.json");
     } else {
         snprintf(body, sizeof(body),
                  "{\"client_id\":\"%s/metadata.json\","
@@ -458,6 +474,28 @@ no_op_second_factor(void *ctx, const char *identifier, const char *client_ip,
     return METALBEAR_OAUTH_FACTOR_OK;
 }
 
+/* Push an authorisation request; returns the HTTP status. */
+static long push_request(uint16_t port, const char *client_id,
+                         const char *redirect_uri) {
+    char *cid = urlencode(client_id);
+    char *redirect = urlencode(redirect_uri);
+    char form[1024];
+    snprintf(form, sizeof(form),
+             "client_id=%s&redirect_uri=%s&scope=atproto&state=s"
+             "&code_challenge=%s&dpop_jkt=%s",
+             cid, redirect, CLIENT_JKT, CLIENT_JKT);
+    free(cid);
+    free(redirect);
+    unsigned char *body = NULL;
+    size_t len = 0;
+    long status = 0;
+    raw_post("127.0.0.1", port, "/oauth/par",
+             "application/x-www-form-urlencoded", NULL, form, &body, &len,
+             &status);
+    free(body);
+    return status;
+}
+
 static int run(void) {
     int failures_before = wf_test_fail_count;
 
@@ -538,6 +576,38 @@ static int run(void) {
                                              NULL) == WF_OK);
 
     uint16_t port = wf_xrpc_server_port(server);
+
+    /* Pushed requests must agree with the client's metadata. */
+    stub.auth_method = METADATA_PUBLIC;
+    WF_CHECK(push_request(port, client_id, "https://client.example/callback") ==
+             201);
+    WF_CHECK(push_request(port, client_id,
+                          "https://client.example/elsewhere") == 400);
+    WF_CHECK(push_request(port, "urn:example:client",
+                          "https://client.example/callback") == 400);
+    stub.auth_method = METADATA_OTHER_ID;
+    WF_CHECK(push_request(port, client_id, "https://client.example/callback") ==
+             400);
+    stub.auth_method = METADATA_BROKEN;
+    WF_CHECK(push_request(port, client_id, "https://client.example/callback") ==
+             400);
+
+    /* Development clients: metadata is implied by the client_id. */
+    WF_CHECK(push_request(port, "http://localhost", "http://127.0.0.1:5555/") ==
+             201);
+    WF_CHECK(push_request(port, "http://localhost/", "http://[::1]:5555/") ==
+             201);
+    const char *declared =
+        "http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb";
+    WF_CHECK(push_request(port, declared, "http://127.0.0.1:8080/cb") == 201);
+    WF_CHECK(push_request(port, declared, "http://127.0.0.1:8080/x") == 400);
+    WF_CHECK(push_request(port, declared, "http://127.0.0.1/") == 400);
+    WF_CHECK(push_request(port, "http://localhost",
+                          "https://client.example/callback") == 400);
+    WF_CHECK(push_request(port, "http://localhost",
+                          "http://127.0.0.1.example/") == 400);
+
+    stub.auth_method = METADATA_JWKS;
 
     /* Seed a valid refresh token through the same store the server serves. */
     char *enc_cid = urlencode(client_id);
