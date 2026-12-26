@@ -1134,6 +1134,14 @@ static wf_status authenticate_request(wf_xrpc_request *req, void *ctx) {
             free(sub);
             return verify_status;
         }
+        /* Direct messages need a privileged app password. */
+        if (scope == METALBEAR_ACCESS_APP_PASSWORD &&
+            strncmp(req->nsid, "chat.bsky.", 10) == 0) {
+            LOG_WARN("authenticate: insufficient scope for did=%s nsid=%s", sub,
+                     req->nsid);
+            free(sub);
+            return WF_ERR_PERMISSION;
+        }
         if (!refresh_route && full_access_route(req->nsid) &&
             scope != METALBEAR_ACCESS_FULL &&
             /* deactivateAccount, requestPlcOperationSignature, and

@@ -64,10 +64,10 @@ static int write_all(int fd, const void *data, size_t length) {
 
 /* A mock AppView that counts requests and captures the latest upstream header
  * block, so an allowed destination can be seen to reach it. The loop is
- * bounded like test_proxy.c: exactly one upstream request is made in this
- * test. An unbounded accept() plus close() from the joining thread hangs on
- * Linux, where close does not wake a blocked accept(). */
-#define MOCK_UPSTREAM_REQUESTS 1
+ * bounded like test_proxy.c: exactly three upstream requests are made in
+ * this test. An unbounded accept() plus close() from the joining thread hangs
+ * on Linux, where close does not wake a blocked accept(). */
+#define MOCK_UPSTREAM_REQUESTS 3
 
 typedef struct {
     int listen_fd;
@@ -189,6 +189,35 @@ static wf_status refusal_seam(void *userdata, const char *method,
      * still handing the body to the caller; the seam must do the same to
      * model a refusal faithfully. */
     return WF_ERR_HTTP;
+}
+
+/* Sign in with a new app password; returns the access token. */
+static char *app_password_session(wf_xrpc_client *client, const char *name,
+                                  bool privileged) {
+    char input[256];
+    snprintf(input, sizeof(input), "{\"name\":\"%s\",\"privileged\":%s}", name,
+             privileged ? "true" : "false");
+    wf_response created = {0};
+    wf_xrpc_procedure(client, "com.atproto.server.createAppPassword", input,
+                      &created);
+    cJSON *json = cJSON_ParseWithLength(created.body ? created.body : "",
+                                        created.body_len);
+    cJSON *password = cJSON_GetObjectItemCaseSensitive(json, "password");
+    snprintf(input, sizeof(input),
+             "{\"identifier\":\"alice.example.com\",\"password\":\"%s\"}",
+             cJSON_IsString(password) ? password->valuestring : "");
+    cJSON_Delete(json);
+    wf_response_free(&created);
+    wf_response session = {0};
+    wf_xrpc_procedure(client, "com.atproto.server.createSession", input,
+                      &session);
+    json = cJSON_ParseWithLength(session.body ? session.body : "",
+                                 session.body_len);
+    cJSON *access = cJSON_GetObjectItemCaseSensitive(json, "accessJwt");
+    char *token = cJSON_IsString(access) ? strdup(access->valuestring) : NULL;
+    cJSON_Delete(json);
+    wf_response_free(&session);
+    return token;
 }
 
 int main(void) {
@@ -350,6 +379,37 @@ int main(void) {
             CHECK(mock.count == count_before + 1);
             CHECK(strstr(mock.captured, "GET /xrpc/") != NULL);
             pthread_mutex_unlock(&mock.mutex);
+
+            /* Chat methods need a privileged app password, whether the route
+             * is registered or forwarded by the fallback. */
+            char *ordinary = app_password_session(client, "ordinary", false);
+            char *trusted = app_password_session(client, "trusted", true);
+            CHECK(ordinary && trusted);
+            pthread_mutex_lock(&mock.mutex);
+            count_before = mock.count;
+            pthread_mutex_unlock(&mock.mutex);
+            for (int privileged = 0; privileged < 2; privileged++) {
+                wf_xrpc_client_set_auth(client,
+                                        privileged ? trusted : ordinary);
+                wf_response registered = {0};
+                wf_xrpc_query(client, "chat.bsky.convo.listConvos", NULL,
+                              &registered);
+                CHECK(privileged ? registered.status == 200
+                                 : registered.status >= 400);
+                wf_response_free(&registered);
+                wf_response forwarded = {0};
+                wf_xrpc_procedure(client, "chat.bsky.convo.sendMessage", "{}",
+                                  &forwarded);
+                CHECK(privileged ? forwarded.status == 200
+                                 : forwarded.status >= 400);
+                wf_response_free(&forwarded);
+                pthread_mutex_lock(&mock.mutex);
+                CHECK(mock.count == count_before + 2 * privileged);
+                pthread_mutex_unlock(&mock.mutex);
+            }
+            wf_xrpc_client_set_auth(client, access_token);
+            free(ordinary);
+            free(trusted);
 
             /* The client-side seam proves the header reaches the wire and a
              * refusal is surfaced intact to the caller. */
