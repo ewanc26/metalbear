@@ -194,10 +194,6 @@ static char *unquote(const char *value) {
     return strdup(value);
 }
 
-/* ------------------------------------------------------------------ */
-/* Cloudflare                                                          */
-/* ------------------------------------------------------------------ */
-
 /*
  * Cloudflare answers 200 with `success: false` for a rejected but well-formed
  * request, so the HTTP status alone never says whether the record was written.
@@ -304,10 +300,6 @@ static wf_status cf_retract(metalbear_handle_dns *dns, const char *name,
     return WF_OK;
 }
 
-/* ------------------------------------------------------------------ */
-/* DigitalOcean                                                        */
-/* ------------------------------------------------------------------ */
-
 /*
  * Status-driven, unlike Cloudflare: any 2xx succeeded. A delete answers 204
  * with no body, so an absent document is not on its own an error here.
@@ -413,10 +405,6 @@ static wf_status do_retract(metalbear_handle_dns *dns, const char *name,
     cJSON_Delete(doc);
     return ok ? WF_OK : WF_ERR_NETWORK;
 }
-
-/* ------------------------------------------------------------------ */
-/* deSEC                                                               */
-/* ------------------------------------------------------------------ */
 
 /*
  * deSEC has no individual records: a name and type together are one RRset,
@@ -556,10 +544,6 @@ static wf_status desec_retract(metalbear_handle_dns *dns, const char *name,
     return desec_put(dns, name, NULL);
 }
 
-/* ------------------------------------------------------------------ */
-/* RFC 2136                                                            */
-/* ------------------------------------------------------------------ */
-
 /*
  * Not an HTTP API at all: this speaks the update protocol the nameservers
  * themselves implement, so one implementation covers BIND, Knot, PowerDNS,
@@ -673,8 +657,6 @@ static bool parse_server(metalbear_handle_dns *dns, const char *server) {
     }
     return dns->server_host && dns->server_port;
 }
-
-/* ------------------------------------------------------------------ */
 
 static const dns_provider providers[] = {
     {"cloudflare", "https://api.cloudflare.com/client/v4", "Bearer", 60,

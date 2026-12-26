@@ -55,10 +55,8 @@ static void rmtree(const char *path) {
     nftw(path, rmtree_remove_cb, 64, FTW_DEPTH | FTW_PHYS);
 }
 
-/* ------------------------------------------------------------------ */
 /* A stand-in PLC directory: serves a canned "current operation" for   */
 /* GET .../log/last, accepts anything else (operation submission).    */
-/* ------------------------------------------------------------------ */
 
 static const char *g_canned_last_op =
     "{\"type\":\"plc_operation\",\"rotationKeys\":[\"did:key:"

@@ -301,7 +301,6 @@ mb_scope_permission *mb_scope_permission_parse(const char *str) {
 
     switch (type) {
         case MB_SCOPE_TYPE_REPO: {
-            /* Extract collection */
             size_t coll_len = query ? (size_t)(query - params) : strlen(params);
             char *collection = strndup(params, coll_len);
             if (!collection) {
@@ -618,7 +617,6 @@ int mb_scope_set_parse(const char *scope_str, mb_scope_set *out) {
         if (*p == ' ') count++;
     }
 
-    /* Allocate array */
     out->permissions = calloc(count, sizeof(*out->permissions));
     if (!out->permissions) return WF_ERR_ALLOC;
     out->capacity = count;

@@ -461,10 +461,6 @@ wf_status metalbear_repo_store_create_service_auth(metalbear_repo_store *store,
                                                    const char *lxm,
                                                    char **out_token);
 
-/* ------------------------------------------------------------------ */
-/* XRPC server integration                                             */
-/* ------------------------------------------------------------------ */
-
 /**
  * Register the core com.atproto.repo read/write route handlers on an
  * XRPC server, backed by `store`. The server owns no reference to

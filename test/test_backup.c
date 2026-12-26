@@ -46,9 +46,7 @@ static void test_backup_create_restore(void) {
                         "INSERT INTO test(value) VALUES('world');",
                         NULL, NULL, NULL) == SQLITE_OK);
     sqlite3_close(db);
-    /* Create backup */
     assert(metalbear_backup_create(TEST_DIR, TEST_BACKUP) == WF_OK);
-    /* Verify backup */
     assert(metalbear_backup_verify(TEST_BACKUP) == WF_OK);
     /* Restore to new location */
     mkdir(TEST_RESTORE_DIR, 0700);
@@ -252,7 +250,6 @@ int main(void) {
     test_sequencer_seq_floor();
     test_sequencer_prune_watermark();
     printf("All tests passed.\n");
-    /* Cleanup */
     unlink(TEST_DB);
     unlink(TEST_BACKUP);
     unlink(TEST_RESTORE_DIR "/test.sqlite3");

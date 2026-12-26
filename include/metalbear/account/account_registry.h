@@ -69,8 +69,6 @@ metalbear_account_registry_find_by_handle(metalbear_account_registry *registry,
                                           const char *handle,
                                           metalbear_account_entry **out);
 
-/* --- Reserved handles --------------------------------------------------- */
-
 /* Reservations made through com.atproto.temp.addReservedHandle expire after
  * this many seconds. The lexicon has no TTL input, so the policy lives here;
  * callers passing a negative TTL to the test-facing reserve function get an
@@ -155,8 +153,6 @@ metalbear_account_registry_update_handle(metalbear_account_registry *registry,
 wf_status metalbear_account_dir_for_did(const char *root, const char *did,
                                         char **out);
 
-/* --- Invite codes ------------------------------------------------------- */
-
 wf_status metalbear_account_registry_create_invite_codes(
     metalbear_account_registry *registry, const char *for_account,
     const char **codes, size_t code_count, int use_count);
@@ -222,8 +218,6 @@ wf_status metalbear_account_registry_disable_invite_codes(
 
 void metalbear_invite_code_entries_free(metalbear_invite_code_entry *entries,
                                         size_t count);
-
-/* --- Subject takedown status -------------------------------------------- */
 
 /*
  * A takedown subject is one of three exact shapes:

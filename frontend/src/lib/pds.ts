@@ -1193,9 +1193,7 @@ export async function resolveHandle(handle: string): Promise<string> {
 	return did;
 }
 
-/* ------------------------------------------------------------------ */
 /* Public repo browser (issue #262)                                     */
-/* ------------------------------------------------------------------ */
 
 /** Like xrpc(); kept as a separate name because the repo browser and signup
  * import it to branch on the error code. */

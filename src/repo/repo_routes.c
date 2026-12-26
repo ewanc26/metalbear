@@ -22,10 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ------------------------------------------------------------------ */
-/* XRPC server route handlers                                          */
-/* ------------------------------------------------------------------ */
-
 /*
  * Internal routing bundle installed by the PDS repo server registrations.
  * When `resolver` is NULL the handlers use the single `fallback_repo`;
@@ -1019,8 +1015,6 @@ static wf_status h_describe_repo(void *ctx, const wf_xrpc_request *req,
     free(updated);
     return WF_OK;
 }
-
-/* ── Route handlers ──────────────────────────────────────────────────── */
 
 static wf_status h_list_records(void *ctx, const wf_xrpc_request *req,
                                 wf_xrpc_response *resp) {

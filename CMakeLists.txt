@@ -90,7 +90,6 @@ find_package(OpenSSL REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PCRE2 REQUIRED IMPORTED_TARGET libpcre2-8)
 
-# ---------------------------------------------------------------------------
 # Modular build profile (issue #32)
 #
 # MetalBear compiles the full server surface by default. An opt-in "minimal"
@@ -99,7 +98,6 @@ pkg_check_modules(PCRE2 REQUIRED IMPORTED_TARGET libpcre2-8)
 # registration, and its dependencies become unnecessary. Modules can also be
 # toggled independently; the minimal profile is just a preset that disables
 # them all. The normal (full) build is unchanged when no option is set.
-# ---------------------------------------------------------------------------
 set(METALBEAR_PROFILE
     "full"
     CACHE STRING "Build profile: 'full' (default) or 'minimal' (Pi 1B/Zero).")

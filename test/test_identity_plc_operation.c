@@ -56,9 +56,7 @@ static void rmtree(const char *path) {
     nftw(path, rmtree_remove_cb, 64, FTW_DEPTH | FTW_PHYS);
 }
 
-/* ------------------------------------------------------------------ */
 /* A stand-in PLC directory: accepts genesis and rotation operations */
-/* ------------------------------------------------------------------ */
 
 static struct {
     int listen_fd;

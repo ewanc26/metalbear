@@ -214,8 +214,6 @@ wf_status metalbear_notify_send_message(metalbear_notifier *notifier,
     return metalbear_notifier_send(notifier, &note);
 }
 
-/* ---- Email channel ----------------------------------------------------- */
-
 #ifdef METALBEAR_MODULE_EMAIL
 
 static wf_status email_send(void *ctx, const metalbear_notification *note) {
@@ -237,8 +235,6 @@ wf_status metalbear_notify_email_channel(metalbear_email *email,
 }
 
 #endif /* METALBEAR_MODULE_EMAIL */
-
-/* ---- Webhook channel --------------------------------------------------- */
 
 typedef struct webhook_ctx {
     char *url;

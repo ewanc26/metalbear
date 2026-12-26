@@ -36,9 +36,7 @@
 
 #include <cJSON.h>
 
-/* ------------------------------------------------------------------ */
 /* Minimal raw HTTP client (POSIX sockets)                              */
-/* ------------------------------------------------------------------ */
 
 /* One-shot HTTP request. On success returns 0; *out_body (free with free)
  * holds the raw response body, *out_len its length, *out_content_type
@@ -179,9 +177,7 @@ static int raw_http(const char *host, uint16_t port, const char *method,
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
 /* 1. In-memory unit tests                                              */
-/* ------------------------------------------------------------------ */
 
 static int test_unit_memory(void) {
     metalbear_blob_store *store = metalbear_blob_store_new(NULL);
@@ -328,9 +324,7 @@ static int test_delete_invalid_args(void) {
     return fail;
 }
 
-/* ------------------------------------------------------------------ */
 /* 2. File-backed persistence                                           */
-/* ------------------------------------------------------------------ */
 
 static int test_file_backed(void) {
     char tmpl[] = "/tmp/metalbear_blob_store.XXXXXX";
@@ -460,9 +454,7 @@ static int test_file_backed(void) {
     return fail;
 }
 
-/* ------------------------------------------------------------------ */
 /* 3. Server round-trip                                                 */
-/* ------------------------------------------------------------------ */
 
 static int test_server_roundtrip(void) {
     metalbear_blob_store *store = metalbear_blob_store_new(NULL);
@@ -622,9 +614,7 @@ static int test_server_roundtrip(void) {
     return fail;
 }
 
-/* ------------------------------------------------------------------ */
 /* 4. metalbear_blob_walk_refs                                          */
-/* ------------------------------------------------------------------ */
 
 typedef struct walk_collect {
     char cids[8][128];
@@ -692,9 +682,7 @@ static int test_walk_refs(void) {
     return fail;
 }
 
-/* ------------------------------------------------------------------ */
 /* 5. Reference tracking (associate/dissociate/is_referenced)           */
-/* ------------------------------------------------------------------ */
 
 static int test_reference_tracking(void) {
     metalbear_blob_store *store = metalbear_blob_store_new(NULL);
@@ -854,9 +842,7 @@ static int test_reference_tracking_file_backed(void) {
     return fail;
 }
 
-/* ------------------------------------------------------------------ */
 /* 6. Concurrent dissociate-to-zero vs. associate race                  */
-/* ------------------------------------------------------------------ */
 
 struct blob_race_ctx {
     metalbear_blob_store *store;
@@ -1239,7 +1225,6 @@ static int test_list_page(void) {
             break;
         }
         for (size_t j = 0; j < pc; j++) {
-            /* grow acc */
             char **g = (char **)realloc(acc, (acc_count + 1) * sizeof(*g));
             if (!g) {
                 fail = 1;

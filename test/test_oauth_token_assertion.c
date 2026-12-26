@@ -60,9 +60,7 @@ static const char CLIENT_KID[] = "client-key-1";
 _Pragma("GCC diagnostic push")
     _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"")
 
-    /* ------------------------------------------------------------------ */
     /* ES256 assertion signing (OpenSSL, low-S normalized)                */
-    /* ------------------------------------------------------------------ */
 
     static char *b64url(const unsigned char *in, size_t len) {
     size_t plen = ((len + 2) / 3) * 4;
@@ -193,9 +191,7 @@ static char *client_jwk_json(EC_KEY *ec, const char *kid) {
     return out;
 }
 
-/* ------------------------------------------------------------------ */
 /* Client metadata stub (local MHD server)                            */
-/* ------------------------------------------------------------------ */
 
 enum { METADATA_JWKS, METADATA_JWKS_URI, METADATA_NONE, METADATA_BROKEN };
 
@@ -273,10 +269,6 @@ static enum MHD_Result metadata_handler(void *cls, struct MHD_Connection *conn,
     }
     return send_json(conn, 200, body);
 }
-
-/* ------------------------------------------------------------------ */
-/* Raw HTTP client                                                     */
-/* ------------------------------------------------------------------ */
 
 static int raw_post(const char *host, uint16_t port, const char *path,
                     const char *content_type, const char *dpop_header,
@@ -452,10 +444,6 @@ static char *seed_refresh(metalbear_oauth_store *store, const char *client_id,
     free(state);
     return grant.refresh_token;
 }
-
-/* ------------------------------------------------------------------ */
-/* Test                                                                */
-/* ------------------------------------------------------------------ */
 
 /* Routes need a second-factor check; these tests have no account with one. */
 static metalbear_oauth_factor_result

@@ -29,7 +29,6 @@ int main(void) {
     CHECK(metalbear_account_registry_open(path, &registry) == WF_OK);
     CHECK(registry != NULL);
 
-    /* Add accounts */
     CHECK(metalbear_account_registry_add(registry, "did:plc:alice",
                                          "alice.example.com", "hash1",
                                          "/data/alice") == WF_OK);
@@ -37,7 +36,6 @@ int main(void) {
                                          "bob.example.com", "hash2",
                                          "/data/bob") == WF_OK);
 
-    /* Duplicate handle */
     CHECK(metalbear_account_registry_add(registry, "did:plc:alice2",
                                          "alice.example.com", "hash3",
                                          "/data/alice2") == WF_ERR_CONFLICT);
@@ -67,13 +65,11 @@ int main(void) {
     CHECK(entry->created_at[strlen(entry->created_at) - 1] == 'Z');
     metalbear_account_entry_free(entry);
 
-    /* Find nonexistent */
     entry = NULL;
     CHECK(metalbear_account_registry_find_by_handle(
               registry, "nobody.example.com", &entry) == WF_ERR_NOT_FOUND);
     CHECK(entry == NULL);
 
-    /* List all */
     metalbear_account_entry *entries = NULL;
     size_t count = 0;
     CHECK(metalbear_account_registry_list(registry, &entries, &count) == WF_OK);
@@ -82,7 +78,6 @@ int main(void) {
     CHECK(strcmp(entries[1].handle, "bob.example.com") == 0);
     metalbear_account_entries_free(entries, count);
 
-    /* Remove account */
     CHECK(metalbear_account_registry_remove(registry, "did:plc:bob") == WF_OK);
     CHECK(metalbear_account_registry_find_by_did(registry, "did:plc:bob",
                                                  &entry) == WF_ERR_NOT_FOUND);
@@ -292,7 +287,6 @@ int main(void) {
         metalbear_invite_code_entries_free(page2, page2_count);
     }
 
-    /* Nonexistent code */
     CHECK(metalbear_account_registry_consume_invite_code(
               registry, "DOES-NOT-EXIST", "did:plc:alice") == WF_ERR_NOT_FOUND);
 
