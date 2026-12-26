@@ -54,6 +54,7 @@ This block is byte-identical in every repo of the stack and is drift-checked by 
 Rules on top of the flow above.
 
 - Required status checks: `CI gate` and `flow / conventions`. Required status check: `CI gate`
+- Build incrementally: keep the build directory and its caches and rebuild only what changed. When a step fails, fix that step and resume; never restart the whole build from scratch for one failure.
 - `CI gate` aggregates every non-informational job in `ci.yml`. Add new jobs to its `needs`; `tools/check-drift.sh` fails if you forget.
 - Adopt a new Wolfram by bumping the tag in `CMakeLists.txt`, `README.md` and `Dockerfile.devsibling` together, after building and running ctest against it. Wolfram changes land first.
 - Add a line to `CHANGELOG.md` under `## [Unreleased]` (Added / Changed / Fixed / Removed / Security) in every PR a user or operator would notice, in the owner's voice, linking the PR. `tools/release.sh prepare` moves the section under the new version and refuses an empty one.
