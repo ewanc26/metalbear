@@ -22,6 +22,7 @@
 #include "repo_store_internal.h"
 
 #include "metalbear/account/account.h"
+#include "metalbear/log.h"
 #include "metalbear/repo/blob_store.h"
 
 #include "wolfram/repo/cbor.h"
@@ -1364,6 +1365,148 @@ static int parse_commit_at(metalbear_repo_store *s, const wf_cid *cid,
     return block && wf_commit_parse(block->data, block->data_len, out) == WF_OK;
 }
 
+static wf_status proof_add_block(metalbear_repo_store *s, wf_car *out,
+                                 const wf_cid *cid) {
+    if (wf_car_find_block(out, cid)) return WF_OK;
+    const wf_car_block *source = wf_car_find_block(&s->car, cid);
+    if (!source) return WF_ERR_NOT_FOUND;
+    wf_car_block *grown =
+        realloc(out->blocks, (out->block_count + 1) * sizeof(*grown));
+    if (!grown) return WF_ERR_ALLOC;
+    out->blocks = grown;
+    wf_car_block *block = &out->blocks[out->block_count];
+    *block = *source;
+    block->data = malloc(source->data_len);
+    if (!block->data) return WF_ERR_ALLOC;
+    memcpy(block->data, source->data, source->data_len);
+    out->block_count++;
+    return WF_OK;
+}
+
+/*
+ * Add the tree nodes that inserting or removing `key` under `cid` touches: the
+ * path to the key and, on either side of it, the spines down to its
+ * neighbours. `side` is 0 while still looking for the key, -1 to follow the
+ * rightmost spine and 1 to follow the leftmost.
+ */
+static wf_status proof_add_key(metalbear_repo_store *s, wf_car *out,
+                               const wf_cid *cid, const unsigned char *key,
+                               size_t key_len, int side, unsigned depth) {
+    if (!cid->len) return WF_OK;
+    if (depth >= WF_MST_MAX_DEPTH) return WF_ERR_PARSE;
+    const wf_car_block *block = wf_car_find_block(&s->car, cid);
+    if (!block) return WF_ERR_NOT_FOUND;
+    wf_status st = proof_add_block(s, out, cid);
+    if (st != WF_OK) return st;
+    wf_mst_node node;
+    memset(&node, 0, sizeof(node));
+    st = wf_mst_node_parse(block->data, block->data_len, cid, &node);
+    if (st != WF_OK) return st;
+
+    size_t i = side < 0 ? node.count : 0;
+    bool found = false;
+    while (side == 0 && i < node.count) {
+        const wf_mst_entry *e = &node.entries[i];
+        size_t common = e->key_len < key_len ? e->key_len : key_len;
+        int order = memcmp(e->key, key, common);
+        if (order == 0) order = (e->key_len > key_len) - (e->key_len < key_len);
+        if (order >= 0) {
+            found = order == 0;
+            break;
+        }
+        i++;
+    }
+    /* The subtree just before entry i. */
+    const wf_cid *before = i ? &node.entries[i - 1].subtree : &node.left;
+    st = proof_add_key(s, out, before, key, key_len, found ? -1 : side,
+                       depth + 1);
+    if (st == WF_OK && found)
+        st = proof_add_key(s, out, &node.entries[i].subtree, key, key_len, 1,
+                           depth + 1);
+    wf_mst_node_free(&node);
+    return st;
+}
+
+/*
+ * A relay checks a #commit by undoing its ops using only the blocks in the
+ * event (Sync 1.1). The blocks new in this revision are not enough: undoing an
+ * op also reads unchanged tree nodes, and a record whose content the repo
+ * already held is not new at all. Add both to the CAR in `*data`.
+ */
+static wf_status add_proof_blocks(metalbear_repo_store *s, const wf_cid *root,
+                                  const metalbear_repo_store_op *ops,
+                                  size_t ops_count, unsigned char **data,
+                                  size_t *len) {
+    wf_car car = {0};
+    wf_status st = wf_car_parse(*data, *len, &car);
+    if (st != WF_OK) return st;
+    for (size_t i = 0; st == WF_OK && i < ops_count; i++) {
+        char key[1024];
+        int n =
+            snprintf(key, sizeof(key), "%s/%s", ops[i].collection, ops[i].rkey);
+        if (n < 0 || (size_t)n >= sizeof(key)) {
+            st = WF_ERR_INVALID_ARG;
+            break;
+        }
+        st = proof_add_key(s, &car, root, (const unsigned char *)key, (size_t)n,
+                           0, 0);
+        if (st == WF_OK && ops[i].has_cid)
+            st = proof_add_block(s, &car, &ops[i].cid);
+    }
+    unsigned char *grown = NULL;
+    size_t grown_len = 0;
+    if (st == WF_OK) st = wf_car_write(&car, &grown, &grown_len);
+    wf_car_free(&car);
+    if (st != WF_OK) return st;
+    free(*data);
+    *data = grown;
+    *len = grown_len;
+    return WF_OK;
+}
+
+/* The record CID at `collection/rkey` in the tree at `root`, if there is one.
+ */
+static bool tree_lookup(metalbear_repo_store *s, const wf_cid *root,
+                        const char *collection, const char *rkey, wf_cid *out) {
+    char key[1024];
+    int n = snprintf(key, sizeof(key), "%s/%s", collection, rkey);
+    if (!root->len || n < 0 || (size_t)n >= sizeof(key)) return false;
+    return wf_mst_find(&s->car, root, (const unsigned char *)key, (size_t)n,
+                       out) == WF_OK;
+}
+
+/*
+ * The ops of a batch as a firehose consumer sees them: the difference between
+ * the two trees, one op per path touched. A relay refuses a repeated path and
+ * an update that changes nothing. Returns the number of ops in `events`.
+ */
+static size_t batch_ops(metalbear_repo_store *s, const wf_cid *old_head,
+                        const wf_repo_write *batch, size_t count,
+                        metalbear_repo_store_op *events) {
+    wf_commit before = {0}, after = {0};
+    if (!parse_commit_at(s, &s->head, &after)) return 0;
+    if (!parse_commit_at(s, old_head, &before)) before.data.len = 0;
+    size_t out = 0;
+    for (size_t i = 0; i < count; i++) {
+        bool seen = false;
+        for (size_t j = 0; j < i && !seen; j++)
+            seen = strcmp(batch[j].collection, batch[i].collection) == 0 &&
+                   strcmp(batch[j].rkey, batch[i].rkey) == 0;
+        if (seen) continue;
+        metalbear_repo_store_op op = {.collection = batch[i].collection,
+                                      .rkey = batch[i].rkey};
+        op.has_prev =
+            tree_lookup(s, &before.data, op.collection, op.rkey, &op.prev);
+        op.has_cid =
+            tree_lookup(s, &after.data, op.collection, op.rkey, &op.cid);
+        if (op.has_prev && op.has_cid && cid_equal(&op.prev, &op.cid)) continue;
+        if (!op.has_prev && !op.has_cid) continue;
+        op.action = !op.has_prev ? "create" : !op.has_cid ? "delete" : "update";
+        events[out++] = op;
+    }
+    return out;
+}
+
 /* Emit one #commit event describing `ops_count` mutations landed by a single
  * signed commit. */
 void emit_commit_event_ops(metalbear_repo_store *s, const wf_cid *old_head,
@@ -1379,6 +1522,11 @@ void emit_commit_event_ops(metalbear_repo_store *s, const wf_cid *old_head,
                                            has_previous ? previous.rev : NULL,
                                            &blocks, &blocks_len) != WF_OK)
         return;
+    /* A frame short of blocks still tells a relay the repo moved, and `blocks`
+     * is untouched on failure, so send it rather than drop the event. */
+    if (add_proof_blocks(s, &current.data, ops, ops_count, &blocks,
+                         &blocks_len) != WF_OK)
+        LOG_WARN("commit event for %s is missing proof blocks", s->did);
     metalbear_repo_store_event event = {
         .kind = METALBEAR_REPO_STORE_EVENT_COMMIT,
         .did = s->did,
@@ -2202,14 +2350,6 @@ apply_writes_locked(metalbear_repo_store *s, const char *writes_json,
             index_upsert_record(s, batch[i].collection, batch[i].rkey,
                                 record_cid ? record_cid : "", values[i]);
         }
-        events[i].action = batch[i].action == WF_REPO_WRITE_CREATE   ? "create"
-                           : batch[i].action == WF_REPO_WRITE_UPDATE ? "update"
-                                                                     : "delete";
-        events[i].collection = batch[i].collection;
-        events[i].rkey = batch[i].rkey;
-        events[i].cid = batch[i].out_record;
-        events[i].has_cid = batch[i].action != WF_REPO_WRITE_DELETE;
-
         cJSON *r = cJSON_CreateObject();
         /* `results` is a CLOSED union in the lexicon, so each entry must carry
          * the $type that discriminates it; without one a strict client rejects
@@ -2234,7 +2374,8 @@ apply_writes_locked(metalbear_repo_store *s, const char *writes_json,
         cJSON_AddItemToArray(results, r);
         free(record_cid);
     }
-    emit_commit_event_ops(s, &old_head, events, staged);
+    emit_commit_event_ops(s, &old_head, events,
+                          batch_ops(s, &old_head, batch, staged, events));
     free(events);
 
 done:
