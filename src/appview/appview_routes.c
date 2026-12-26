@@ -162,8 +162,16 @@ wf_status proxy_fallback(void *ctx, const wf_xrpc_request *req,
                                        "Token could not be verified");
             return WF_OK;
         }
-        mint_service_auth(acct, audience, req->nsid, &service_token);
         free(sub);
+        /* The same rule authenticate_request applies to registered routes. */
+        if (scope == METALBEAR_ACCESS_APP_PASSWORD &&
+            strncmp(req->nsid, "chat.bsky.", 10) == 0) {
+            wf_xrpc_response_set_error(
+                resp, 400, "InvalidRequest",
+                "Insufficient access for privileged service method");
+            return WF_OK;
+        }
+        mint_service_auth(acct, audience, req->nsid, &service_token);
     }
 
     appview_proxy_reply reply;
