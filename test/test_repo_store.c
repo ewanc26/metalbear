@@ -17,12 +17,18 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "metalbear/repo/repo_store.h"
+#include "metalbear/sequencer.h"
+#include "wolfram/repo/car.h"
+#include "wolfram/repo/commit.h"
+#include "wolfram/repo/mst.h"
+#include "wolfram/sync_subscribe.h"
 #include "wolfram/xrpc.h"
 #include "wolfram/xrpc_server.h"
 
 #include "test.h"
 
 #include <cJSON.h>
+#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1386,9 +1392,326 @@ static int run_batch_one_commit(void) {
     return failures;
 }
 
+/*
+ * Sync 1.1: a relay checks a #commit by undoing its ops against the new tree,
+ * using only the blocks in the event, and expects to arrive at prevData. This
+ * does what such a relay does (indigo atproto/repo: deletions first, one op
+ * per path, update and delete carry prev).
+ */
+typedef struct invert_probe {
+    int commits;
+    int bad;
+    size_t last_ops_count;
+} invert_probe;
+
+static const char *invert_commit(const metalbear_repo_store_event *ev) {
+    wf_car car = {0};
+    if (wf_car_parse(ev->blocks, ev->blocks_len, &car) != WF_OK)
+        return "event blocks are not a CAR";
+    const char *why = NULL;
+    wf_commit commit;
+    memset(&commit, 0, sizeof(commit));
+    wf_car_block *head = wf_car_find_block(&car, &ev->commit_cid);
+    if (!head ||
+        wf_commit_parse(head->data, head->data_len, &commit) != WF_OK) {
+        wf_car_free(&car);
+        return "commit block missing";
+    }
+    wf_cid root = commit.data;
+    for (int deletions = 1; deletions >= 0 && !why; deletions--) {
+        for (size_t i = 0; i < ev->ops_count && !why; i++) {
+            const metalbear_repo_store_op *op = &ev->ops[i];
+            int is_delete = strcmp(op->action, "delete") == 0;
+            int is_create = strcmp(op->action, "create") == 0;
+            if (is_delete != deletions) continue;
+            char path[600];
+            int len =
+                snprintf(path, sizeof(path), "%s/%s", op->collection, op->rkey);
+            for (size_t j = 0; j < i; j++)
+                if (strcmp(ev->ops[j].collection, op->collection) == 0 &&
+                    strcmp(ev->ops[j].rkey, op->rkey) == 0)
+                    why = "duplicate path in ops";
+            if (!is_create && !op->has_prev) why = "op without prev";
+            if (op->has_prev && op->has_cid && op->cid.len == op->prev.len &&
+                memcmp(op->cid.bytes, op->prev.bytes, op->cid.len) == 0)
+                why = "update that changes nothing";
+            if (!why && op->has_cid && !wf_car_find_block(&car, &op->cid))
+                why = "record block missing";
+            if (why) break;
+            const unsigned char *key = (const unsigned char *)path;
+            wf_cid next = {{0}, 0};
+            if (!is_delete) {
+                if (wf_mst_delete(&car, &root, key, (size_t)len, &next) !=
+                    WF_OK) {
+                    why = "tree blocks missing";
+                    break;
+                }
+                root = next;
+            }
+            if (!is_create) {
+                if (root.len == 0) {
+                    wf_mst_node empty;
+                    wf_cid none = {{0}, 0};
+                    if (wf_mst_node_build(0, &none, NULL, 0, &empty) != WF_OK ||
+                        wf_mst_node_finalize(&empty, &car) != WF_OK) {
+                        why = "cannot build empty node";
+                        break;
+                    }
+                    root = empty.cid;
+                    wf_mst_node_free(&empty);
+                }
+                memset(&next, 0, sizeof(next));
+                if (wf_mst_add(&car, &root, key, (size_t)len, &op->prev,
+                               &next) != WF_OK) {
+                    why = "tree blocks missing";
+                    break;
+                }
+                root = next;
+            }
+        }
+    }
+    if (!why && ev->has_prev_data) {
+        /* Wolfram returns no root at all for an emptied tree; prevData names
+         * the empty node. */
+        if (root.len == 0) {
+            wf_mst_node empty;
+            wf_cid none = {{0}, 0};
+            if (wf_mst_node_build(0, &none, NULL, 0, &empty) == WF_OK &&
+                wf_mst_node_finalize(&empty, &car) == WF_OK)
+                root = empty.cid;
+            wf_mst_node_free(&empty);
+        }
+        if (root.len != ev->prev_data.len ||
+            memcmp(root.bytes, ev->prev_data.bytes, root.len) != 0)
+            why = "inverted root is not prevData";
+    }
+    wf_car_free(&car);
+    return why;
+}
+
+/* What a subscriber receives: the sequencer's frame, decoded. It has to keep
+ * each op's prev and the commit's prevData. */
+static int frame_keeps_prev(const metalbear_repo_store_event *event) {
+    char path[256];
+    temp_path(path, sizeof(path), "frame");
+    metalbear_sequencer *seq = NULL;
+    if (metalbear_sequencer_open(path, &seq) != WF_OK) return 0;
+    metalbear_sequencer_repo_event(event, seq);
+    metalbear_sequencer_free(seq);
+
+    int ok = 0;
+    sqlite3 *db = NULL;
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_open(path, &db) == SQLITE_OK &&
+        sqlite3_prepare_v2(db, "SELECT frame FROM events;", -1, &stmt, NULL) ==
+            SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW) {
+        wf_subscribe_event decoded = {0};
+        if (wf_subscribe_decode_frame(sqlite3_column_blob(stmt, 0),
+                                      (size_t)sqlite3_column_bytes(stmt, 0),
+                                      &decoded) == WF_OK) {
+            const wf_subscribe_commit *c = &decoded.data.commit;
+            ok = c->ops_count == event->ops_count &&
+                 !c->has_prev_data == !event->has_prev_data;
+            for (size_t i = 0; ok && i < c->ops_count; i++)
+                ok = !c->ops[i].has_prev == !event->ops[i].has_prev;
+            wf_subscribe_event_free(&decoded);
+        }
+    }
+    sqlite3_finalize(stmt);
+    sqlite3_close(db);
+    unlink(path);
+    return ok;
+}
+
+static void probe_inversion(const metalbear_repo_store_event *event,
+                            void *context) {
+    invert_probe *probe = context;
+    if (event->kind != METALBEAR_REPO_STORE_EVENT_COMMIT) return;
+    probe->commits++;
+    probe->last_ops_count = event->ops_count;
+    const char *why = invert_commit(event);
+    if (!why && !frame_keeps_prev(event)) why = "frame lost prev or prevData";
+    if (why) {
+        probe->bad++;
+        fprintf(stderr, "  inversion of commit %d: %s\n", probe->commits, why);
+    }
+}
+
+#define SYNC_COLL "com.example.sync"
+
+static void sync_write(char *buf, size_t n, const char *action,
+                       const char *rkey, int value) {
+    size_t used = strlen(buf);
+    if (strcmp(action, "delete") == 0)
+        snprintf(buf + used, n - used,
+                 "%s{\"$type\":\"com.atproto.repo.applyWrites#delete\","
+                 "\"collection\":\"" SYNC_COLL "\",\"rkey\":\"%s\"}",
+                 used > 1 ? "," : "", rkey);
+    else
+        snprintf(buf + used, n - used,
+                 "%s{\"$type\":\"com.atproto.repo.applyWrites#%s\","
+                 "\"collection\":\"" SYNC_COLL "\",\"rkey\":\"%s\","
+                 "\"value\":{\"$type\":\"" SYNC_COLL "\",\"n\":%d}}",
+                 used > 1 ? "," : "", action, rkey, value);
+}
+
+static wf_status sync_batch(metalbear_repo_store *store, char *writes) {
+    strcat(writes, "]");
+    char *cid = NULL, *rev = NULL, *res = NULL;
+    wf_status st = metalbear_repo_store_apply_writes(store, writes, NULL, &cid,
+                                                     &rev, &res);
+    free(cid);
+    free(rev);
+    free(res);
+    strcpy(writes, "[");
+    return st;
+}
+
+static int run_commit_inversion(void) {
+    int failures = 0;
+    char path[256];
+    temp_path(path, sizeof(path), "invert");
+    metalbear_repo_store *store = NULL;
+    if (metalbear_repo_store_open(path, "did:plc:invert", "inv.example.com",
+                                  &store) != WF_OK ||
+        !store) {
+        WF_CHECK(0);
+        unlink(path);
+        return 1;
+    }
+    invert_probe probe = {0, 0, 0};
+    metalbear_repo_store_set_event_callback(store, probe_inversion, &probe);
+
+    /* Enough records for a tree several layers deep. */
+    static char writes[65536];
+    strcpy(writes, "[");
+    char rkey[32];
+    for (int i = 0; i < 150; i++) {
+        snprintf(rkey, sizeof(rkey), "seed%03d", i);
+        sync_write(writes, sizeof(writes), "create", rkey, i);
+    }
+    WF_CHECK(sync_batch(store, writes) == WF_OK);
+    WF_CHECK(probe.bad == 0);
+
+    /* Single-record writes across the tree. */
+    probe.bad = 0;
+    for (int i = 0; i < 150; i += 7) {
+        snprintf(rkey, sizeof(rkey), "seed%03d", i);
+        WF_CHECK(metalbear_repo_store_delete_record(store, SYNC_COLL, rkey,
+                                                    NULL, NULL) == WF_OK);
+    }
+    for (int i = 0; i < 40; i++) {
+        char record[96], *u = NULL, *c = NULL;
+        snprintf(rkey, sizeof(rkey), "new%03d", i);
+        snprintf(record, sizeof(record),
+                 "{\"$type\":\"" SYNC_COLL "\",\"n\":%d}", 1000 + i);
+        WF_CHECK(metalbear_repo_store_put_record(store, SYNC_COLL, rkey, record,
+                                                 NULL, NULL, &u, &c) == WF_OK);
+        free(u);
+        free(c);
+    }
+    WF_CHECK(probe.bad == 0);
+
+    /* A record whose content an earlier record already had: the block is not
+     * new, but the event still has to carry it. */
+    probe.bad = 0;
+    sync_write(writes, sizeof(writes), "create", "twin", 1);
+    WF_CHECK(sync_batch(store, writes) == WF_OK);
+    WF_CHECK(probe.bad == 0);
+
+    /* A mixed batch. */
+    probe.bad = 0;
+    sync_write(writes, sizeof(writes), "update", "seed001", 2001);
+    sync_write(writes, sizeof(writes), "delete", "seed002", 0);
+    sync_write(writes, sizeof(writes), "create", "mixed", 2002);
+    WF_CHECK(sync_batch(store, writes) == WF_OK);
+    WF_CHECK(probe.bad == 0);
+    WF_CHECK(probe.last_ops_count == 3);
+
+    /* Several writes to one path become one op, or none.
+     *
+     * The deleted records here are chosen to stay clear of a fault in
+     * Wolfram v0.59.0: some deletes (seed004 in a tree of seed000..149) leave
+     * a tree that differs from one built from the same records, which no
+     * choice of ops or blocks can repair. Tracked in MetalBear #388. */
+    struct {
+        const char *rkey;
+        const char *first;
+        const char *second;
+        size_t ops;
+    } const pairs[] = {
+        {"dupa", "create", "update", 1},    {"dupb", "create", "delete", 0},
+        {"seed003", "update", "update", 1}, {"seed008", "update", "delete", 1},
+        {"seed005", "delete", "create", 1},
+    };
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        probe.bad = 0;
+        probe.last_ops_count = 99;
+        sync_write(writes, sizeof(writes), pairs[i].first, pairs[i].rkey, 3000);
+        sync_write(writes, sizeof(writes), pairs[i].second, pairs[i].rkey,
+                   3001);
+        /* A second path, so a batch is never empty. */
+        snprintf(rkey, sizeof(rkey), "beside%zu", i);
+        sync_write(writes, sizeof(writes), "create", rkey, 4000 + (int)i);
+        WF_CHECK(sync_batch(store, writes) == WF_OK);
+        WF_CHECK(probe.bad == 0);
+        WF_CHECK(probe.last_ops_count == pairs[i].ops + 1);
+    }
+
+    /* Neighbouring records deleted and created in one commit. */
+    probe.bad = 0;
+    for (int i = 100; i < 140; i++) {
+        snprintf(rkey, sizeof(rkey), "seed%03d", i);
+        if (i % 7) sync_write(writes, sizeof(writes), "delete", rkey, 0);
+        snprintf(rkey, sizeof(rkey), "seed%03dx", i);
+        sync_write(writes, sizeof(writes), "create", rkey, 6000 + i);
+    }
+    WF_CHECK(sync_batch(store, writes) == WF_OK);
+    WF_CHECK(probe.bad == 0);
+
+    /* Writing the value a record already has is not an op. */
+    probe.bad = 0;
+    sync_write(writes, sizeof(writes), "update", "seed006", 6);
+    sync_write(writes, sizeof(writes), "create", "after", 5000);
+    WF_CHECK(sync_batch(store, writes) == WF_OK);
+    WF_CHECK(probe.bad == 0);
+    WF_CHECK(probe.last_ops_count == 1);
+
+    metalbear_repo_store_free(store);
+    unlink(path);
+
+    /* Emptying a repo leaves a tree a relay can still walk back from. */
+    store = NULL;
+    temp_path(path, sizeof(path), "invertempty");
+    WF_CHECK(metalbear_repo_store_open(path, "did:plc:invertempty",
+                                       "empty.example.com", &store) == WF_OK);
+    probe.bad = 0;
+    metalbear_repo_store_set_event_callback(store, probe_inversion, &probe);
+    sync_write(writes, sizeof(writes), "create", "only", 1);
+    WF_CHECK(sync_batch(store, writes) == WF_OK);
+    WF_CHECK(metalbear_repo_store_delete_record(store, SYNC_COLL, "only", NULL,
+                                                NULL) == WF_OK);
+    sync_write(writes, sizeof(writes), "create", "again", 2);
+    WF_CHECK(sync_batch(store, writes) == WF_OK);
+    WF_CHECK(probe.bad == 0);
+
+    /* A batch that leaves the tree as it was carries no ops. */
+    probe.last_ops_count = 99;
+    sync_write(writes, sizeof(writes), "create", "brief", 3);
+    sync_write(writes, sizeof(writes), "delete", "brief", 0);
+    WF_CHECK(sync_batch(store, writes) == WF_OK);
+    WF_CHECK(probe.bad == 0);
+    WF_CHECK(probe.last_ops_count == 0);
+    metalbear_repo_store_free(store);
+    unlink(path);
+    return failures;
+}
+
 int main(void) {
     run_unit();
     run_batch_one_commit();
+    run_commit_inversion();
     run_records_since_rev();
     run_backlink_dedup();
     run_record_validation();

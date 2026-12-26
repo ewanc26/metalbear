@@ -757,7 +757,8 @@ if(METALBEAR_BUILD_TESTS)
            COMMAND test_metalbear_oauth_authorize_info)
 
   add_executable(test_metalbear_repo_store test/test_repo_store.c)
-  target_link_libraries(test_metalbear_repo_store PRIVATE metalbear_core)
+  target_link_libraries(test_metalbear_repo_store PRIVATE metalbear_core
+                                                          SQLite::SQLite3)
   target_include_directories(
     test_metalbear_repo_store PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}"
                                       "${METALBEAR_WOLFRAM_ROOT}/test")
