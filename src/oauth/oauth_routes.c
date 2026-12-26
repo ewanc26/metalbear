@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include "metalbear/log.h"
 #include "metalbear/oauth/oauth_routes.h"
 
 #ifdef METALBEAR_MODULE_WEBAUTHN
@@ -593,6 +594,9 @@ static wf_status parse_form_body(const wf_xrpc_request *req, cJSON **out) {
     return WF_OK;
 }
 
+static bool client_redirect_registered(const char *client_id,
+                                       const char *redirect_uri);
+
 static wf_status oauth_par(void *ctx, const wf_xrpc_request *req,
                            wf_xrpc_response *resp) {
     oauth_route_ctx *rctx = ctx;
@@ -641,6 +645,15 @@ static wf_status oauth_par(void *ctx, const wf_xrpc_request *req,
                                        "The \"atproto\" scope is required");
             return WF_OK;
         }
+    }
+
+    if (!client_redirect_registered(client_id->valuestring,
+                                    redirect_uri->valuestring)) {
+        cJSON_Delete(body);
+        wf_xrpc_response_set_error(resp, 400, "invalid_request",
+                                   "redirect_uri is not registered for this "
+                                   "client");
+        return WF_OK;
     }
 
     char parsed_dpop_jkt[64] = {0};
@@ -1072,6 +1085,130 @@ static bool client_id_fetchable(const char *client_id) {
                host_is(host, "[::1]");
     }
     return false;
+}
+
+/* A client metadata document is small; refuse to buffer more than this. */
+#define CLIENT_METADATA_MAX (64 * 1024)
+
+static metalbear_oauth_client_metadata_source metadata_source;
+
+void metalbear_oauth_set_client_metadata_source(
+    metalbear_oauth_client_metadata_source source) {
+    metadata_source = source;
+}
+
+static size_t metadata_write_cb(char *ptr, size_t size, size_t nmemb,
+                                void *userdata) {
+    http_buf *buf = (http_buf *)userdata;
+    if (buf->len + size * nmemb > CLIENT_METADATA_MAX) return 0;
+    return http_write_cb(ptr, size, nmemb, userdata);
+}
+
+/* Fetch the document a client_id names. The spec requires a direct 200. */
+static cJSON *fetch_client_metadata(const char *client_id) {
+    if (metadata_source) {
+        char *text = metadata_source(client_id);
+        cJSON *json = text ? cJSON_Parse(text) : NULL;
+        free(text);
+        return json;
+    }
+    if (!client_id_fetchable(client_id)) return NULL;
+    CURL *curl = curl_easy_init();
+    if (!curl) return NULL;
+    http_buf body = {0};
+    long status = 0;
+    curl_easy_setopt(curl, CURLOPT_URL, client_id);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, metadata_write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+    /* Some hosts refuse a request that names no user agent. */
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "metalbear");
+    CURLcode rc = curl_easy_perform(curl);
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    curl_easy_cleanup(curl);
+    cJSON *json = rc == CURLE_OK && status == 200 && body.data
+                      ? cJSON_ParseWithLength(body.data, body.len)
+                      : NULL;
+    free(body.data);
+    return json;
+}
+
+/* For an http loopback-IP URI, set the host and whatever follows the port. */
+static bool split_loopback_uri(const char *uri, const char **host,
+                               const char **rest) {
+    static const char *const hosts[] = {"http://127.0.0.1", "http://[::1]"};
+    for (size_t i = 0; i < 2; i++) {
+        size_t n = strlen(hosts[i]);
+        if (strncmp(uri, hosts[i], n) != 0) continue;
+        const char *p = uri + n;
+        if (*p == ':') p += 1 + strspn(p + 1, "0123456789");
+        if (*p && *p != '/' && *p != '?') return false;
+        *host = hosts[i];
+        *rest = *p ? p : "/";
+        return true;
+    }
+    return false;
+}
+
+/* Loopback redirects match on host and path; the port is free to differ. */
+static bool loopback_redirect_matches(const char *declared,
+                                      const char *requested) {
+    const char *host_a, *rest_a, *host_b, *rest_b;
+    return split_loopback_uri(declared, &host_a, &rest_a) &&
+           split_loopback_uri(requested, &host_b, &rest_b) &&
+           host_a == host_b && strcmp(rest_a, rest_b) == 0;
+}
+
+/* The `http://localhost` development client has no document: its redirect
+ * URIs are query parameters of the client_id, with loopback defaults. */
+static bool localhost_redirect_registered(const char *query,
+                                          const char *redirect_uri) {
+    bool declared = false, found = false;
+    while (*query) {
+        size_t len = strcspn(query, "&");
+        if (len > 13 && strncmp(query, "redirect_uri=", 13) == 0) {
+            char *value = NULL;
+            declared = true;
+            if (form_decode(query + 13, len - 13, &value) == WF_OK &&
+                loopback_redirect_matches(value, redirect_uri))
+                found = true;
+            free(value);
+        }
+        query += len + (query[len] == '&');
+    }
+    if (declared) return found;
+    return loopback_redirect_matches("http://127.0.0.1/", redirect_uri) ||
+           loopback_redirect_matches("http://[::1]/", redirect_uri);
+}
+
+static bool client_redirect_registered(const char *client_id,
+                                       const char *redirect_uri) {
+    static const char localhost[] = "http://localhost";
+    if (strncmp(client_id, localhost, sizeof(localhost) - 1) == 0) {
+        const char *p = client_id + sizeof(localhost) - 1;
+        if (*p == '/') p++;
+        if (!*p || *p == '?')
+            return localhost_redirect_registered(*p ? p + 1 : p, redirect_uri);
+    }
+
+    cJSON *metadata = fetch_client_metadata(client_id);
+    if (!metadata)
+        LOG_WARN("oauth: no usable client metadata at %s", client_id);
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(metadata, "client_id");
+    const cJSON *uris =
+        cJSON_GetObjectItemCaseSensitive(metadata, "redirect_uris");
+    bool found = false;
+    if (cJSON_IsString(id) && strcmp(id->valuestring, client_id) == 0 &&
+        cJSON_IsArray(uris)) {
+        const cJSON *uri = NULL;
+        cJSON_ArrayForEach(uri, uris) {
+            if (cJSON_IsString(uri) &&
+                strcmp(uri->valuestring, redirect_uri) == 0)
+                found = true;
+        }
+    }
+    cJSON_Delete(metadata);
+    return found;
 }
 
 /* Resolve a client's signing JWKS from its metadata document. `client_id`

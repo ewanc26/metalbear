@@ -69,6 +69,13 @@ typedef metalbear_oauth_factor_result (*metalbear_oauth_second_factor_check)(
     void *ctx, const char *identifier, const char *client_ip,
     const char *factor_token, const char *trusted_device_token);
 
+/* Replaces the HTTP fetch of client metadata documents, so tests can name
+ * clients that do not exist. Returns malloc'd JSON, or NULL. NULL restores
+ * the fetch. */
+typedef char *(*metalbear_oauth_client_metadata_source)(const char *client_id);
+void metalbear_oauth_set_client_metadata_source(
+    metalbear_oauth_client_metadata_source source);
+
 /*
  * `resolve_subject` names which account an authorization is for. It is
  * required: with no privileged account there is no default identity to issue

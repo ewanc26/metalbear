@@ -23,6 +23,7 @@
  * another one's device out by guessing or reusing an id.
  */
 
+#include "metalbear/oauth/oauth_routes.h"
 #include "metalbear/server.h"
 #include "wolfram/oauth.h"
 #include "wolfram/oauth/dpop.h"
@@ -346,7 +347,18 @@ static void check_space_consent(wf_xrpc_client *client, const char *base,
 }
 #endif
 
+/* Metadata for the made-up clients these requests name. */
+static char *client_metadata(const char *client_id) {
+    static const char format[] = "{\"client_id\":\"%s\",\"redirect_uris\":["
+                                 "\"https://client.example/callback\"]}";
+    size_t size = sizeof(format) + strlen(client_id);
+    char *json = malloc(size);
+    if (json) snprintf(json, size, format, client_id);
+    return json;
+}
+
 int main(void) {
+    metalbear_oauth_set_client_metadata_source(client_metadata);
     char directory[] = "/tmp/metalbear-oauth-account-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
     metalbear_config config = {
