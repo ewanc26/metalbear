@@ -7,6 +7,8 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-26
+
 ### Changed
 
 - The sign-in and account pages now use British spelling, so it's "Authorise" and "cancelled". ([#384](https://github.com/ewanc26/metalbear/pull/384))
