@@ -14,14 +14,8 @@ into the next version's. Releases made before it existed are described only by t
 - The sign-in and account pages now use British spelling, so it's "Authorise" and "cancelled". ([#384](https://github.com/ewanc26/metalbear/pull/384))
 - Pushed authorisation requests are now checked against the `client_id` and `redirect_uris` in the client's metadata document, and chat methods need a privileged app password, as on the reference PDS. ([#391](https://github.com/ewanc26/metalbear/pull/391))
 - Wolfram is pinned to v0.59.0, which makes `wf_xrpc_client_set_proxy` refuse a bare DID. The one test that relied on that is kept by sending the header by hand. ([#367](https://github.com/ewanc26/metalbear/pull/367))
-
-### Security
-
-- Moved the `minimatch` that Expo's fingerprinting uses in the admin app to a patched 11.x release. ([#383](https://github.com/ewanc26/metalbear/pull/383))
-
-- Updated `cross-spawn` in the admin app and the development `minimatch` in the web frontend to patched releases. ([#381](https://github.com/ewanc26/metalbear/pull/381))
-
-- The routes that act on a device session cookie (`/oauth/signout`, the passkey register and remove routes, and `/oauth/signin`, for password sign-in as well as the trusted-device step) now refuse a request that a browser marks cross-site, or whose `Origin` is not the public origin. Requests without those headers are unchanged. ([#344](https://github.com/ewanc26/metalbear/issues/344), [#362](https://github.com/ewanc26/metalbear/pull/362), [#363](https://github.com/ewanc26/metalbear/pull/363))
+- The sign-in, sign-out and passkey routes that use a device session cookie now expect requests to come from the server's public origin. Requests without the browser's origin headers are unchanged. ([#344](https://github.com/ewanc26/metalbear/issues/344), [#362](https://github.com/ewanc26/metalbear/pull/362), [#363](https://github.com/ewanc26/metalbear/pull/363))
+- Updated dependencies in the admin app and web frontend. ([#381](https://github.com/ewanc26/metalbear/pull/381), [#383](https://github.com/ewanc26/metalbear/pull/383))
 
 ### Added
 
@@ -35,7 +29,7 @@ into the next version's. Releases made before it existed are described only by t
 
 - A relay answering `requestCrawl` with HTTP 429 is now logged as rate limiting, with any retry time it gave, rather than as a plain failure, and a refused forwarded `requestCrawl` is now logged too. ([#388](https://github.com/ewanc26/metalbear/issues/388))
 
-- I stopped the web sign-in page following a `redirect` link to another site. It now accepts only same-origin paths, and the consent page's external client link sets `noopener`. ([#342](https://github.com/ewanc26/metalbear/pull/342))
+- The web sign-in page now follows only same-origin `redirect` paths, and the consent page's external client link sets `noopener`. ([#342](https://github.com/ewanc26/metalbear/pull/342))
 
 ## [0.68.2] - 2026-12-04
 
