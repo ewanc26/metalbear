@@ -425,6 +425,28 @@ typedef struct crawler_notice {
     char *body;     /* owned: {"hostname":"..."} */
 } crawler_notice;
 
+/* A relay that throttles is up and will take the next announcement; say so
+ * apart from a relay that is down or refusing, with what it asked us to wait.
+ */
+static void log_crawl_failure(const char *host, const wf_response *up,
+                              const char *next) {
+    if (up->status != 429) {
+        LOG_WARN("requestCrawl to %s failed (status %ld)", host,
+                 (long)up->status);
+        return;
+    }
+    char wait[96] = "no retry time given";
+    char *retry_after = NULL;
+    if (wf_response_header(up, "Retry-After", &retry_after) == WF_OK)
+        snprintf(wait, sizeof(wait), "Retry-After: %.64s", retry_after);
+    else if (up->rate_limit.present & WF_RATE_LIMIT_HAS_RESET)
+        snprintf(wait, sizeof(wait), "RateLimit-Reset: %ld",
+                 up->rate_limit.reset);
+    free(retry_after);
+    LOG_WARN("requestCrawl to %s rate limited (HTTP 429, %s); %s", host, wait,
+             next);
+}
+
 static void *crawler_notify_main(void *raw) {
     crawler_notice *n = raw;
     char *save = NULL;
@@ -444,13 +466,16 @@ static void *crawler_notify_main(void *raw) {
         if (!host) continue;
         wf_xrpc_client *client = wf_xrpc_client_new(host);
         if (client) {
+            (void)wf_xrpc_client_set_capture_headers(client, 1);
             wf_response up = {0};
             wf_status st = wf_xrpc_procedure(
                 client, "com.atproto.sync.requestCrawl", n->body, &up);
             if (st != WF_OK || up.status < 200 || up.status >= 300) {
                 metalbear_metrics_inc(METALBEAR_METRIC_CRAWL_FAILURES);
-                LOG_WARN("requestCrawl to %s failed (status %ld)", host,
-                         (long)up.status);
+                log_crawl_failure(
+                    host, &up,
+                    "not retried, a later commit announces again after the "
+                    "notify interval");
             } else {
                 LOG_INFO("announced new data to %s", host);
             }
@@ -557,19 +582,24 @@ wf_status request_crawl(void *ctx, const wf_xrpc_request *request,
         }
         any = true;
         wf_xrpc_client *client = wf_xrpc_client_new(host);
-        free(host);
         if (!client) {
+            free(host);
             free(body);
             free(crawlers);
             wf_xrpc_response_set_error(response, 502, "UpstreamFailure",
                                        "could not reach crawler");
             return WF_OK;
         }
+        (void)wf_xrpc_client_set_capture_headers(client, 1);
         wf_response upstream = {0};
         wf_status status = wf_xrpc_procedure(
             client, "com.atproto.sync.requestCrawl", body, &upstream);
         bool ok =
             status == WF_OK && upstream.status >= 200 && upstream.status < 300;
+        if (!ok)
+            log_crawl_failure(host, &upstream,
+                              "not retried, the caller gets 502");
+        free(host);
         wf_response_free(&upstream);
         wf_xrpc_client_free(client);
         if (!ok) {

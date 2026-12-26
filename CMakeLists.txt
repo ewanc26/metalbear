@@ -678,6 +678,15 @@ if(METALBEAR_BUILD_TESTS)
     add_test(NAME metalbear_proxy_refusal COMMAND test_metalbear_proxy_refusal)
   endif()
 
+  add_executable(test_metalbear_crawl_log test/test_crawl_log.c)
+  target_link_libraries(test_metalbear_crawl_log PRIVATE metalbear_core
+                                                         Threads::Threads)
+  target_include_directories(
+    test_metalbear_crawl_log PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}"
+                                     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                                     "${METALBEAR_WOLFRAM_ROOT}/test")
+  add_test(NAME metalbear_crawl_log COMMAND test_metalbear_crawl_log)
+
   if(METALBEAR_MODULE_SPACES)
     add_executable(test_metalbear_spaces test/test_spaces.c)
     target_link_libraries(test_metalbear_spaces
