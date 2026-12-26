@@ -7,6 +7,10 @@ into the next version's. Releases made before it existed are described only by t
 
 ## [Unreleased]
 
+### Fixed
+
+- `metalbear-maintenance.sh` now works on macOS, which has no `flock` command, and no longer says another command holds the lock when the lock tool is missing. ([#394](https://github.com/ewanc26/metalbear/issues/394))
+
 ## [0.69.0] - 2026-12-26
 
 ### Changed

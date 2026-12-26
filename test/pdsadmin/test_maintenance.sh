@@ -2,8 +2,8 @@
 #
 # CLI-level test for the offline maintenance commands (issue #162). Seeds a
 # throwaway data directory, runs every subcommand through the pdsadmin wrapper,
-# and checks that a live health endpoint is refused. Needs bash, python3 and
-# curl; no network and no root.
+# and checks that a live health endpoint is refused and the lock works. Needs
+# bash, python3, perl and curl; no network and no root.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 WRAPPER="$PWD/pdsadmin/metalbear-maintenance.sh"
@@ -78,6 +78,45 @@ ok "rotate-keys republishes a did:web key without network access"
 "$ADMIN" sequencer-recover >"$T/admin.log" 2>&1 || die "admin dispatch failed: $(cat "$T/admin.log")"
 grep -q 'reconciled did:web:alice.example.com' "$T/admin.log" || die "unexpected admin dispatch output: $(cat "$T/admin.log")"
 ok "metalbear-admin dispatches offline commands through the wrapper"
+
+# Locking. macOS has no flock command, so run the wrapper with a PATH holding
+# only what it needs, which covers that case on Linux too.
+mkdir "$T/noflock" "$T/nolock"
+for tool in bash dirname curl; do
+  ln -s "$(command -v "$tool")" "$T/noflock/$tool"
+  ln -s "$(command -v "$tool")" "$T/nolock/$tool"
+done
+ln -s "$(command -v perl)" "$T/noflock/perl"
+
+PATH="$T/noflock" "$WRAPPER" sequencer-recover >"$T/noflock.log" 2>&1 || die "failed without flock: $(cat "$T/noflock.log")"
+ok "a command runs without flock"
+
+exec 8>"$T/data/.maintenance.lock"
+python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)'
+for path in "$PATH" "$T/noflock"; do
+  if PATH="$path" "$WRAPPER" sequencer-recover >"$T/held.log" 2>&1; then
+    die "ran while the lock was held"
+  fi
+  grep -q 'another maintenance command holds the lock' "$T/held.log" || die "unexpected refusal: $(cat "$T/held.log")"
+done
+exec 8>&-
+ok "a held lock is refused, with and without flock"
+
+# A stand-in helper that succeeds only if the lock is still held while it runs.
+cat >"$T/probe" <<'PROBE'
+#!/usr/bin/env bash
+perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or exit 2; exit(flock($f, LOCK_EX | LOCK_NB) ? 1 : 0)' "$METALBEAR_DATA/.maintenance.lock"
+PROBE
+chmod +x "$T/probe"
+PATH="$T/noflock" METALBEAR_MAINT_BIN="$T/probe" "$WRAPPER" sequencer-recover >"$T/probe.log" 2>&1 || die "lock not held while the helper ran: $(cat "$T/probe.log")"
+ok "the lock is held while the helper runs without flock"
+
+if PATH="$T/nolock" "$WRAPPER" sequencer-recover >"$T/nolock.log" 2>&1; then
+  die "ran with no way to lock"
+fi
+grep -q 'neither flock nor perl is installed' "$T/nolock.log" || die "unclear refusal: $(cat "$T/nolock.log")"
+if grep -q 'holds the lock' "$T/nolock.log"; then die "claimed the lock is held: $(cat "$T/nolock.log")"; fi
+ok "with no lock tool the refusal says so"
 
 python3 -m http.server "$HPORT" --bind 127.0.0.1 --directory "$T/live" >"$T/server.log" 2>&1 &
 echo $! >"$T/server.pid"

@@ -20,6 +20,7 @@ directory contains `accounts.sqlite3` and `sequencer.sqlite3`, and holds an
 exclusive `.maintenance.lock` in that directory for the command's duration.
 `rebuild-repo`, `rotate-keys` and a deleting `blob-sweep` also ask for
 confirmation unless `--yes` is passed; `blob-sweep --dry-run` does not.
+The lock uses `flock`, or Perl where there is no `flock` command, as on macOS.
 Never remove the lock file while a command is running.
 
 The helper binary `metalbear-maint` is built by CMake and found in `build/` or
