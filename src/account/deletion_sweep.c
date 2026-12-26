@@ -131,10 +131,6 @@ int metalbear_deletion_sweep_run(metalbear_server *server, int64_t hold_seconds,
     return deleted;
 }
 
-/* ------------------------------------------------------------------ */
-/* Background timer                                                    */
-/* ------------------------------------------------------------------ */
-
 struct metalbear_deletion_sweep {
     metalbear_server *server;
     int64_t hold_seconds;

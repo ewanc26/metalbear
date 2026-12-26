@@ -981,7 +981,6 @@ static wf_status oauth_authorize(void *ctx, const wf_xrpc_request *req,
     return WF_OK;
 }
 
-/* ------------------------------------------------------------------ */
 /* private_key_jwt client authentication                               */
 /*                                                                     */
 /* A confidential client identifies itself at the token endpoint with  */
@@ -989,7 +988,6 @@ static wf_status oauth_authorize(void *ctx, const wf_xrpc_request *req,
 /* its metadata document (client_id is that document's URL). We fetch  */
 /* the metadata, take its `jwks` (or `jwks_uri`), and verify the       */
 /* assertion against it with wolfram's wf_oauth_verify_client_assertion. */
-/* ------------------------------------------------------------------ */
 
 typedef struct http_buf {
     char *data;

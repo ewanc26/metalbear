@@ -38,9 +38,7 @@ static int failures;
         }                                                                      \
     } while (0)
 
-/* ------------------------------------------------------------------ */
 /* A stand-in Cloudflare API                                           */
-/* ------------------------------------------------------------------ */
 
 #define MAX_CALLS 16
 
@@ -280,10 +278,6 @@ static int call_count(void) {
     return n;
 }
 
-/* ------------------------------------------------------------------ */
-/* Tests                                                               */
-/* ------------------------------------------------------------------ */
-
 /* An absent provider must be a silent no-op, not an error: it is what every
  * deployment that does not manage DNS looks like. */
 static void test_no_provider_is_not_an_error(void) {
@@ -466,10 +460,6 @@ static void test_bad_arguments(void) {
     metalbear_handle_dns_free(dns);
 }
 
-/* ------------------------------------------------------------------ */
-/* DigitalOcean                                                        */
-/* ------------------------------------------------------------------ */
-
 static metalbear_handle_dns *open_digitalocean(void) {
     metalbear_handle_dns *dns = NULL;
     CHECK(metalbear_handle_dns_open("digitalocean", "do-token", "example.com",
@@ -553,10 +543,6 @@ static void test_digitalocean_reports_a_rejection(void) {
 
     metalbear_handle_dns_free(dns);
 }
-
-/* ------------------------------------------------------------------ */
-/* deSEC                                                               */
-/* ------------------------------------------------------------------ */
 
 static metalbear_handle_dns *open_desec(void) {
     metalbear_handle_dns *dns = NULL;

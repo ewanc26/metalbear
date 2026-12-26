@@ -19,7 +19,6 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-# ---- config loading -------------------------------------------------------
 METALBEAR_ENV_FILE="${METALBEAR_ENV_FILE:-./metalbear.env}"
 if [[ -f "${METALBEAR_ENV_FILE}" ]]; then
   # shellcheck source=./metalbear.env
@@ -41,7 +40,6 @@ function curl_cmd_post_nofail {
        --header "Content-Type: application/json" "$@"
 }
 
-# ---- subcommand dispatch --------------------------------------------------
 COMMAND="${1:-help}"
 shift || true
 

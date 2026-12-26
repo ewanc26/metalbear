@@ -210,7 +210,6 @@ int main(int argc, char **argv) {
     wf_xrpc_client *client = wf_xrpc_client_new(base);
     wf_response response = {0};
 
-    /* describeServer */
     {
         wf_status st = wf_xrpc_query(
             client, "com.atproto.server.describeServer", NULL, &response);
@@ -259,7 +258,6 @@ int main(int argc, char **argv) {
     } else {
         wf_xrpc_client_set_auth(client, token);
 
-        /* createSession */
         {
             char body[512];
             snprintf(body, sizeof(body),
@@ -321,7 +319,6 @@ int main(int argc, char **argv) {
             report("repo write/read round-trip", ok, "getRecord mismatch");
         }
 
-        /* blob upload/get */
         {
             const unsigned char payload[] = {0xff, 0xd8, 0xff, 0xe0, 0x00,
                                              0x10, 0x4a, 0x46, 0x49};
@@ -391,7 +388,6 @@ int main(int argc, char **argv) {
             free(cid);
         }
 
-        /* sync.getLatestCommit */
         {
             wf_xrpc_param params[] = {{"did", did}};
             wf_status st =
@@ -411,7 +407,6 @@ int main(int argc, char **argv) {
             wf_response_free(&response);
         }
 
-        /* identity.resolveHandle */
         {
             wf_xrpc_param params[] = {{"handle", "conform.example.com"}};
             wf_status st = wf_xrpc_query_params(

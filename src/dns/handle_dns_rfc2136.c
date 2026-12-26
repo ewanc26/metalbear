@@ -123,10 +123,6 @@ static void put_name_canonical(msg *m, const char *name) {
     put_name(m, lowered);
 }
 
-/* ------------------------------------------------------------------ */
-/* TSIG                                                                */
-/* ------------------------------------------------------------------ */
-
 /*
  * Sign `m` in place: compute the MAC over the message so far plus the TSIG
  * variables, append the TSIG RR, and bump ARCOUNT.
@@ -197,10 +193,6 @@ static bool tsig_sign(msg *m, const char *key_name, const unsigned char *secret,
     m->data[11] = (unsigned char)arcount;
     return true;
 }
-
-/* ------------------------------------------------------------------ */
-/* Transport                                                           */
-/* ------------------------------------------------------------------ */
 
 /*
  * Send `request` and read one reply, over TCP with the two-byte length prefix
@@ -320,10 +312,6 @@ static const char *rcode_name(unsigned rcode) {
             return "unknown";
     }
 }
-
-/* ------------------------------------------------------------------ */
-/* Public operations                                                   */
-/* ------------------------------------------------------------------ */
 
 /* The random source for query IDs. Tests replace it to make randomness fail. */
 static metalbear_rfc2136_rand_fn rand_source = RAND_bytes;

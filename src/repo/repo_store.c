@@ -41,9 +41,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ------------------------------------------------------------------ */
 /* Generic JSON <-> DAG-CBOR (records may be arbitrary lexicons)      */
-/* ------------------------------------------------------------------ */
 
 static wf_cbor_item *cbor_from_json(const cJSON *j) {
     if (!j) return NULL;
@@ -296,10 +294,6 @@ wf_status metalbear_record_encode(const char *record_json,
     return *out_cbor ? WF_OK : WF_ERR_ALLOC;
 }
 
-/* ------------------------------------------------------------------ */
-/* Small helpers                                                       */
-/* ------------------------------------------------------------------ */
-
 char *make_uri(const char *did, const char *collection, const char *rkey) {
     size_t n = strlen("at://") + strlen(did) + 1 + strlen(collection) + 1 +
                strlen(rkey) + 1;
@@ -540,10 +534,6 @@ wf_status reindex_all(metalbear_repo_store *s) {
     return reindex_collect(s, &cm.data);
 }
 
-/* ------------------------------------------------------------------ */
-/* Persistence                                                         */
-/* ------------------------------------------------------------------ */
-
 static wf_status persist_new_blocks(metalbear_repo_store *s) {
     char revision[64] = "";
     wf_car_block *head_block = wf_car_find_block(&s->car, &s->head);
@@ -745,10 +735,6 @@ static void free_store(metalbear_repo_store *s) {
     free(s->rev_override);
     free(s);
 }
-
-/* ------------------------------------------------------------------ */
-/* Open / close                                                        */
-/* ------------------------------------------------------------------ */
 
 wf_status metalbear_repo_store_open(const char *path, const char *did,
                                     const char *handle,
@@ -1068,9 +1054,7 @@ wf_status metalbear_repo_store_set_handle(metalbear_repo_store *store,
     return WF_OK;
 }
 
-/* ------------------------------------------------------------------ */
 /* Per-account byte quotas (issue #152)                                */
-/* ------------------------------------------------------------------ */
 
 /* Deep-copy the in-memory CAR so a write can be rehearsed without touching
  * the store. A failed rehearsal must leave no block behind: the real commit
@@ -1448,7 +1432,6 @@ void emit_sync_event(metalbear_repo_store *s) {
     free(blocks);
 }
 
-/* ------------------------------------------------------------------ */
 /* createRecord backlink-conflict dedup                                */
 /*                                                                       */
 /* Matches the reference's getBacklinks/getBacklinkConflicts (actor-store/
@@ -1459,7 +1442,6 @@ void emit_sync_event(metalbear_repo_store *s) {
  * dedicated indexed `backlink` SQL table; the `records` table already carries
  * each record's JSON in `value`, so the equivalent lookup here is a plain
  * json_extract() query scoped by collection instead of a second index.       */
-/* ------------------------------------------------------------------ */
 
 static const char *backlink_path_for_collection(const char *collection) {
     if (strcmp(collection, "app.bsky.graph.follow") == 0 ||
@@ -1609,10 +1591,6 @@ static wf_status create_record_with_backlink_cleanup(
     cJSON_Delete(results);
     return result;
 }
-
-/* ------------------------------------------------------------------ */
-/* Write / read operations                                             */
-/* ------------------------------------------------------------------ */
 
 /* Rehearsal context for each write primitive. The quota check runs the exact
  * same Wolfram mutation on a copy of the CAR, so the byte delta cannot drift
@@ -2318,10 +2296,6 @@ wf_status metalbear_repo_store_apply_writes(metalbear_repo_store *s,
     return st;
 }
 
-/* ------------------------------------------------------------------ */
-/* describeRepo + verification                                         */
-/* ------------------------------------------------------------------ */
-
 static wf_status walk_mst_collections(metalbear_repo_store *s,
                                       const wf_cid *root, cJSON *cols) {
     if (root->len == 0) return WF_OK;
@@ -2439,8 +2413,6 @@ wf_status metalbear_repo_store_reindex(metalbear_repo_store *s) {
     pthread_mutex_unlock(&s->mutex);
     return st;
 }
-
-/* ── listRecords (com.atproto.repo.listRecords) ──────────────────────── */
 
 static wf_status list_records_locked(metalbear_repo_store *s,
                                      const char *collection, const char *cursor,
@@ -2668,8 +2640,6 @@ wf_status metalbear_repo_store_foreach_record(
     pthread_mutex_unlock(&s->mutex);
     return st;
 }
-
-/* ── getLatestCommit (com.atproto.sync.getLatestCommit) ───────────────── */
 
 wf_status metalbear_repo_store_get_head(metalbear_repo_store *s, char **out_rev,
                                         char **out_cid) {

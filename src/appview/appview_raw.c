@@ -12,9 +12,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ------------------------------------------------------------------ */
-/* Read-after-write                                                     */
-/* ------------------------------------------------------------------ */
 /*
  * An AppView reports how far it has indexed a repo with the `atproto-repo-rev`
  * response header. Anything the account has written past that rev exists here

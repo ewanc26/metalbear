@@ -44,13 +44,11 @@ int main(void) {
             COLL, false),
         REQ("space:" TYPE "?collection=com.example.a&collection=" COLL,
             MB_SPACE_CREATE, COLL, true),
-        /* Actions. */
         REQ("space:" TYPE "?action=read_self", MB_SPACE_READ_SELF, NULL, true),
         REQ("space:" TYPE "?action=read_self", MB_SPACE_CREATE, COLL, false),
         REQ("space:" TYPE "?action=create", MB_SPACE_READ_SELF, NULL, false),
         REQ("space:" TYPE "?action=create", MB_SPACE_CREATE, COLL, true),
         REQ("space:" TYPE "?action=create", MB_SPACE_UPDATE, COLL, false),
-        /* Management. */
         REQ("space:" TYPE "?manage=create", MB_SPACE_MANAGE_CREATE, NULL, true),
         REQ("space:" TYPE "?manage=create", MB_SPACE_MANAGE_DELETE, NULL,
             false),

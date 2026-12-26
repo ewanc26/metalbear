@@ -311,10 +311,6 @@ void metalbear_account_cache_drop(metalbear_account_cache *cache,
     pthread_mutex_unlock(&cache->lock);
 }
 
-/* ------------------------------------------------------------------ */
-/* Per-thread acquisition tracking                                     */
-/* ------------------------------------------------------------------ */
-
 typedef struct {
     metalbear_account_cache *cache;
     metalbear_account_context *ctx;

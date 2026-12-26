@@ -221,8 +221,6 @@ static std::string unescape_basic(const std::string &v) {
                                                                                \
     ARR("firehose.crawlers", crawlers)
 
-/* ---------------------------------------------------------------- TOML -- */
-
 static std::string toml_parse_string(const std::string &v) {
     size_t n = v.size();
     if (n < 2 || v[0] != '"' || v[n - 1] != '"') return {};
@@ -251,8 +249,6 @@ static std::string toml_parse_string_array(const std::string &v) {
     }
     return out;
 }
-
-/* ---------------------------------------------------------------- YAML -- */
 
 /*
  * A deliberate subset of YAML, chosen so every file accepted here is also a
@@ -339,8 +335,6 @@ static size_t leading_spaces(const std::string &s, bool *has_tab) {
     }
     return n;
 }
-
-/* ------------------------------------------------------ shared settings -- */
 
 /* What differs between the two dialects when a value is read. */
 struct SettingParsers {
@@ -672,8 +666,6 @@ static wf_status load_yaml(const char *path, metalbear_config *config,
     *out_owner = owner;
     return WF_OK;
 }
-
-/* ------------------------------------------------------------ dispatch -- */
 
 static bool has_suffix(const char *path, const char *suffix) {
     size_t pn = std::strlen(path), sn = std::strlen(suffix);

@@ -655,9 +655,7 @@ void metalbear_blob_store_free(metalbear_blob_store *store) {
     free(store);
 }
 
-/* ------------------------------------------------------------------ */
 /* Per-account byte quotas (issue #152)                                */
-/* ------------------------------------------------------------------ */
 
 void metalbear_blob_store_set_quota_account(metalbear_blob_store *store,
                                             metalbear_account_store *account) {

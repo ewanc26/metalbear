@@ -219,8 +219,6 @@ bool metalbear_verify_handle_ownership_or_respond(metalbear_server *server,
     return false;
 }
 
-/* ---- Handle availability (com.atproto.temp.* and signup) --------------- */
-
 bool handle_syntax_and_domain_valid(metalbear_server *server,
                                     const char *handle) {
     if (!server || !handle || !*handle) return false;

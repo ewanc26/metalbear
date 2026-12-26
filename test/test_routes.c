@@ -130,7 +130,6 @@ int main(void) {
                                   &rotated_grant) == WF_OK);
     CHECK(rotated_grant.access_token != NULL);
 
-    /* Test revocation */
     CHECK(metalbear_oauth_revoke(oauth_store, rotated_grant.refresh_token) ==
           WF_OK);
 

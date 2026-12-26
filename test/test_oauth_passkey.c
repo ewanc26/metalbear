@@ -78,9 +78,7 @@ static int failures;
         }                                                                      \
     } while (0)
 
-/* ------------------------------------------------------------------ */
 /* base64url + tiny growable buffer                                    */
-/* ------------------------------------------------------------------ */
 
 static char *b64url(const unsigned char *in, size_t len) {
     size_t plen = ((len + 2) / 3) * 4;
@@ -127,11 +125,9 @@ static void buf_byte(buf *b, unsigned char byte) {
     buf_push(b, &byte, 1);
 }
 
-/* ------------------------------------------------------------------ */
 /* Minimal definite-length CBOR encoder -- just enough for a COSE EC2  */
 /* P-256 key, authenticatorData, and a {fmt,attStmt,authData} map,     */
 /* mirroring what src/oauth/webauthn.c parses.                         */
-/* ------------------------------------------------------------------ */
 
 static void cbor_uint(buf *b, uint64_t v) {
     if (v < 24)
@@ -217,9 +213,7 @@ static void build_attestation_object(buf *out, const unsigned char *auth_data,
     cbor_bytes(out, auth_data, auth_data_len);
 }
 
-/* ------------------------------------------------------------------ */
 /* Fake authenticator: a P-256 keypair this test signs with directly.  */
-/* ------------------------------------------------------------------ */
 
 static wf_status pub_coords(EC_KEY *ec, unsigned char x[32],
                             unsigned char y[32]) {
@@ -259,10 +253,6 @@ static unsigned char *der_sign(EC_KEY *ec, const unsigned char *msg,
     *out_len = (size_t)len;
     return der;
 }
-
-/* ------------------------------------------------------------------ */
-/* HTTP helpers                                                        */
-/* ------------------------------------------------------------------ */
 
 static cJSON *json_response(wf_response *response) {
     return cJSON_ParseWithLength(response->body ? response->body : "",

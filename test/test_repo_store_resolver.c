@@ -44,10 +44,6 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-/* ------------------------------------------------------------------ */
-/* Test accounts + resolver                                            */
-/* ------------------------------------------------------------------ */
-
 typedef struct acct {
     const char *did;
     metalbear_repo_store *repo;
@@ -123,9 +119,7 @@ static wf_status auth_cb(wf_xrpc_request *req, void *ctx) {
     return WF_OK;
 }
 
-/* ------------------------------------------------------------------ */
 /* Minimal raw HTTP client (POSIX sockets) — mirrors test_blob_store.c */
-/* ------------------------------------------------------------------ */
 
 static int raw_http(const char *host, uint16_t port, const char *method,
                     const char *path, const unsigned char *body,
@@ -252,20 +246,12 @@ static int raw_http(const char *host, uint16_t port, const char *method,
     return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* Helpers                                                             */
-/* ------------------------------------------------------------------ */
-
 static void temp_path(char *buf, size_t n, const char *tag) {
     snprintf(buf, n, "/tmp/metalbear_repo_store_resolver_%s_XXXXXX", tag);
     int fd = mkstemp(buf);
     if (fd >= 0) close(fd);
     unlink(buf);
 }
-
-/* ------------------------------------------------------------------ */
-/* Test body                                                            */
-/* ------------------------------------------------------------------ */
 
 static int run(void) {
     int failures = 0;

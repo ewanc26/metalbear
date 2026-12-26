@@ -41,9 +41,7 @@ static const char *KEY_NAME = "metalbear-key";
 static const unsigned char KEY_SECRET[] = "secret bytes here!!";
 #define KEY_SECRET_LEN (sizeof(KEY_SECRET) - 1)
 
-/* ------------------------------------------------------------------ */
 /* A stand-in nameserver                                               */
-/* ------------------------------------------------------------------ */
 
 static struct {
     int listen_fd;
@@ -274,8 +272,6 @@ static bool start_nameserver(void) {
     if (listen(ns.listen_fd, 4) != 0) return false;
     return pthread_create(&ns.thread, NULL, serve, NULL) == 0;
 }
-
-/* ------------------------------------------------------------------ */
 
 static metalbear_handle_dns *open_publisher(void) {
     char server[64];

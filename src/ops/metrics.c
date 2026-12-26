@@ -90,10 +90,6 @@ const char *metalbear_metric_help(metalbear_metric metric) {
     return descriptions[metric].help;
 }
 
-/* ------------------------------------------------------------------ */
-/* Per-route accounting                                                */
-/* ------------------------------------------------------------------ */
-
 /*
  * A small open table guarded by one mutex rather than an atomic per row: a
  * route has to be found before it can be incremented, and a lookup that races

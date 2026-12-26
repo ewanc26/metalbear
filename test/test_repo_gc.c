@@ -118,7 +118,6 @@ static int run_gc_basic(void) {
     WF_CHECK(stats_of(store, &after_deletes) == WF_OK);
     WF_CHECK(after_deletes >= before); /* new commits added blocks */
 
-    /* Collect. */
     removed = 0;
     WF_CHECK(metalbear_repo_store_gc(store, &removed) == WF_OK);
     WF_CHECK(removed > 0);

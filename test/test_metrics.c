@@ -15,10 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ------------------------------------------------------------------ */
-/* Visitor accumulator                                                 */
-/* ------------------------------------------------------------------ */
-
 typedef struct {
     uint64_t requests_total;
     uint64_t errors_total;
@@ -57,10 +53,6 @@ static void collect(void *ctx, const char *route, uint64_t requests,
             fail++;                                                            \
         }                                                                      \
     } while (0)
-
-/* ------------------------------------------------------------------ */
-/* Tests                                                               */
-/* ------------------------------------------------------------------ */
 
 static int test_counters(void) {
     int fail = 0;

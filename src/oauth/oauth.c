@@ -963,8 +963,6 @@ wf_status metalbear_oauth_verify_request(metalbear_oauth_store *store,
     return WF_OK;
 }
 
-/* ── Device sessions ──────────────────────────────────────────────────── */
-
 wf_status metalbear_oauth_device_session_create(metalbear_oauth_store *store,
                                                 const char *subject,
                                                 char **out_token) {
@@ -1256,8 +1254,6 @@ wf_status metalbear_oauth_grants_revoke(metalbear_oauth_store *store,
     pthread_mutex_unlock(&store->mutex);
     return status;
 }
-
-/* ── Passkeys (WebAuthn) ────────────────────────────────────────────── */
 
 wf_status metalbear_oauth_passkey_challenge_create(
     metalbear_oauth_store *store, metalbear_webauthn_ceremony ceremony,

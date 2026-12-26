@@ -125,8 +125,6 @@ fi
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-# ---------------------------------------------------------------- dependencies
-
 say "Checking build dependencies"
 MISSING=""
 for tool in cmake git curl jq; do
@@ -153,14 +151,10 @@ fi
 # Wolfram is fetched pinned to a released tag by CMake's FetchContent during
 # the configure step below -- no sibling checkout required.
 
-# ---------------------------------------------------------------------- build
-
 say "Building"
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build build -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" >/dev/null
 say "Built $(./build/metalbear --version 2>/dev/null || echo 'build/metalbear')"
-
-# --------------------------------------------------------------------- secrets
 
 if [ -n "$CONFIG_FILE_ARG" ]; then
 	CONFIG_FILE="$CONFIG_FILE_ARG"
@@ -611,8 +605,6 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$DATA_DIR"
-
-# ----------------------------------------------------------------------- start
 
 if [ "$START" = 0 ]; then
 	say "Provisioned. Start with: METALBEAR_CONFIG=$CONFIG_FILE ./build/metalbear"

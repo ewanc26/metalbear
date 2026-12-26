@@ -37,9 +37,7 @@ namespace {
 
 const std::string kPlcUrl = "https://plc.directory";
 
-// ---------------------------------------------------------------------------
 // Base32 (RFC 4648, lowercase, no padding) and base58btc (Bitcoin alphabet).
-// ---------------------------------------------------------------------------
 
 std::string base32_lower_nopad(const std::string &in) {
     static const char *kAlphabet = "abcdefghijklmnopqrstuvwxyz234567";
@@ -87,9 +85,7 @@ std::string b58decode(const std::string &s, std::string &err) {
     return out;
 }
 
-// ---------------------------------------------------------------------------
 // Unsigned varint (LEB128) used by the CAR framing.
-// ---------------------------------------------------------------------------
 
 bool uvarint(const uint8_t *buf, size_t limit, size_t &i, uint64_t &x,
              std::string &err) {
@@ -119,14 +115,12 @@ bool uvarint(const uint8_t *buf, size_t limit, size_t &i, uint64_t &x,
     }
 }
 
-// ---------------------------------------------------------------------------
 // Minimal DAG-CBOR (RFC 8949) decoder + canonical re-encoder.
 //
 // The signature is over the canonical re-encoding of the commit with "sig"
 // removed (cbor2.dumps(canonical=True)). The re-encoder therefore must match
 // cbor2's canonical form byte for byte: minimal integer/length headers, and
 // map keys sorted by (encoded key length, then bytewise).
-// ---------------------------------------------------------------------------
 
 struct CBORValue {
     enum class T { Int, Bytes, Text, Array, Map, Tag, Simple };
@@ -426,10 +420,8 @@ const CBORValue *cbor_map_get(const CBORValue &m, const std::string &key) {
     return nullptr;
 }
 
-// ---------------------------------------------------------------------------
 // CAR container: varint header length + DAG-CBOR header, then varint length +
 // CID + data blocks. Byte-for-byte port of parse_car().
-// ---------------------------------------------------------------------------
 
 struct ParsedCar {
     CBORValue header;
@@ -484,9 +476,7 @@ bool parse_car(const std::string &data, ParsedCar &out, std::string &err) {
     return true;
 }
 
-// ---------------------------------------------------------------------------
 // Minimal JSON parser for the DID document fetched from PLC.
-// ---------------------------------------------------------------------------
 
 struct Json {
     enum class T { Null, Bool, Num, Str, Arr, Obj };
@@ -750,9 +740,7 @@ class JsonParser {
     }
 };
 
-// ---------------------------------------------------------------------------
 // HTTPS fetch of the DID document (libcurl easy API).
-// ---------------------------------------------------------------------------
 
 size_t curl_write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
     std::string *out = static_cast<std::string *>(userdata);
@@ -836,10 +824,8 @@ bool resolve_did_doc(const std::string &did, const std::string &plc_url,
     return true;
 }
 
-// ---------------------------------------------------------------------------
 // secp256k1 verification. OpenSSL 3 uses the non-deprecated EVP_PKEY_fromdata
 // path; older OpenSSL falls back to the EC_KEY API.
-// ---------------------------------------------------------------------------
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
 
@@ -948,9 +934,7 @@ bool sha256(const std::string &in, uint8_t out[32]) {
            len == 32;
 }
 
-// ---------------------------------------------------------------------------
 // Helpers and the main verification flow.
-// ---------------------------------------------------------------------------
 
 int fail(const std::string &msg) {
     std::cerr << "error: " << msg << "\n";

@@ -346,7 +346,6 @@ int main(void) {
                  "com.atproto.personalspace.policy") == 0);
     cJSON_Delete(out);
 
-    /* Refused writes. */
     static const struct {
         const char *collection;
         const char *record;
