@@ -360,7 +360,13 @@ wf_status metalbear_get_service_auth(void *ctx, const wf_xrpc_request *request,
                                    "Invalid access token");
         return WF_OK;
     }
-    if (metalbear_auth_verify_access_scope(
+    /* An OAuth grant has had its rpc: permission checked by authenticate;
+     * only a session token carries a session scope to apply here. */
+    char *oauth_scope = NULL;
+    bool oauth = request_oauth_scope(request, &oauth_scope);
+    free(oauth_scope);
+    if (!oauth &&
+        metalbear_auth_verify_access_scope(
             acct->auth, bearer_token(request->auth_header), &scope) != WF_OK) {
         wf_xrpc_response_set_error(response, 401, "InvalidToken",
                                    "Invalid access token");

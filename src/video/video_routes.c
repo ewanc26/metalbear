@@ -95,6 +95,11 @@ wf_status video_upload(void *ctx, const wf_xrpc_request *request,
                                    "video must be video/mp4");
         return WF_OK;
     }
+    if (!oauth_permits_upload(request, "video/mp4")) {
+        wf_xrpc_response_set_error(response, 403, "ScopeMissingError",
+                                   "Missing permission to upload video");
+        return WF_OK;
+    }
     metalbear_account_context *acct = resolve_request_context(server, request);
     if (!acct) {
         wf_xrpc_response_set_error(response, 400, "AccountNotFound",
@@ -415,6 +420,11 @@ static cJSON *upload_status_json(const metalbear_account_context *acct,
 wf_status video_start_upload(void *ctx, const wf_xrpc_request *request,
                              wf_xrpc_response *response) {
     metalbear_server *server = ctx;
+    if (!oauth_permits_upload(request, "video/mp4")) {
+        wf_xrpc_response_set_error(response, 403, "ScopeMissingError",
+                                   "Missing permission to upload video");
+        return WF_OK;
+    }
     metalbear_account_context *acct = resolve_request_context(server, request);
     if (!acct) {
         wf_xrpc_response_set_error(response, 400, "AccountNotFound",

@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* ---- Static scope values ---- */
 
@@ -118,50 +119,75 @@ static void query_free(qparam *params, size_t count) {
     free(params);
 }
 
+static int hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* Percent-decodes `len` bytes into an owned string. `plus_is_space` follows
+ * the form encoding used by query parameters. NULL on a malformed escape, an
+ * encoded NUL or allocation failure. */
+static char *percent_decode(const char *s, size_t len, bool plus_is_space) {
+    char *out = malloc(len + 1);
+    if (!out) return NULL;
+    size_t n = 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = s[i];
+        if (c == '%') {
+            int hi = i + 2 < len ? hex_value(s[i + 1]) : -1;
+            int lo = i + 2 < len ? hex_value(s[i + 2]) : -1;
+            if (hi < 0 || lo < 0 || (hi == 0 && lo == 0)) {
+                free(out);
+                return NULL;
+            }
+            c = (char)(hi * 16 + lo);
+            i += 2;
+        } else if (c == '+' && plus_is_space) {
+            c = ' ';
+        }
+        out[n++] = c;
+    }
+    out[n] = '\0';
+    return out;
+}
+
 /* Parses `query` (text after '?', not including it -- may be empty). Returns
- * false only on allocation failure. */
+ * false on a malformed escape or allocation failure. */
 static bool query_parse(const char *query, qparam **out, size_t *out_count) {
     *out = NULL;
     *out_count = 0;
     if (!query || !*query) return true;
 
-    size_t cap = 4, count = 0;
-    qparam *params = malloc(cap * sizeof(*params));
+    size_t cap = 1;
+    for (const char *p = query; *p; p++)
+        if (*p == '&') cap++;
+    qparam *params = calloc(cap, sizeof(*params));
     if (!params) return false;
 
+    size_t count = 0;
     const char *p = query;
-    while (p && *p) {
+    while (p) {
         const char *amp = strchr(p, '&');
         size_t seg_len = amp ? (size_t)(amp - p) : strlen(p);
-        const char *eq = memchr(p, '=', seg_len);
-        char *key = NULL, *value = NULL;
-        if (eq) {
-            key = strndup(p, (size_t)(eq - p));
-            value = strndup(eq + 1, seg_len - (size_t)(eq - p) - 1);
-        } else {
-            key = strndup(p, seg_len);
-            value = strdup("");
-        }
-        if (!key || !value) {
-            free(key);
-            free(value);
-            query_free(params, count);
-            return false;
-        }
-        if (count == cap) {
-            cap *= 2;
-            qparam *tmp = realloc(params, cap * sizeof(*params));
-            if (!tmp) {
+        if (seg_len) {
+            const char *eq = memchr(p, '=', seg_len);
+            size_t key_len = eq ? (size_t)(eq - p) : seg_len;
+            char *key = percent_decode(p, key_len, true);
+            char *value =
+                eq ? percent_decode(eq + 1, seg_len - key_len - 1, true)
+                   : strdup("");
+            if (!key || !value) {
                 free(key);
                 free(value);
                 query_free(params, count);
                 return false;
             }
-            params = tmp;
+            params[count].key = key;
+            params[count].value = value;
+            count++;
         }
-        params[count].key = key;
-        params[count].value = value;
-        count++;
         p = amp ? amp + 1 : NULL;
     }
 
@@ -245,7 +271,163 @@ static void free_string_array(char **values, size_t count) {
     free(values);
 }
 
-/* ---- Scope permission parsing ---- */
+/* ---- Scope permission parsing ----
+ *
+ * The grammar is the reference's (oauth-scopes/src/lib/syntax-string.ts):
+ * `<type>[:<positional>][?<key>=<value>&...]`, percent-encoded. */
+
+static bool take_single(const char *positional, const qparam *qp,
+                        size_t qp_count, const char *key, char **out) {
+    char **values = NULL;
+    size_t count = 0;
+    *out = NULL;
+    if (!extract_multi(positional, positional ? strlen(positional) : 0, qp,
+                       qp_count, key, &values, &count))
+        return false;
+    if (count != 1) {
+        free_string_array(values, count);
+        return false;
+    }
+    *out = values[0];
+    free(values);
+    return true;
+}
+
+static bool parse_repo(mb_scope_permission *perm, const char *positional,
+                       const qparam *qp, size_t qp_count) {
+    static const char *const allowed[] = {"collection", "action"};
+    if (!query_keys_allowed(qp, qp_count, allowed, 2)) return false;
+
+    char **collections = NULL;
+    size_t count = 0;
+    if (!extract_multi(positional, positional ? strlen(positional) : 0, qp,
+                       qp_count, "collection", &collections, &count))
+        return false;
+    bool valid = count > 0;
+    for (size_t i = 0; i < count && valid; i++)
+        valid = is_valid_lxm(collections[i]); /* "*" or an NSID */
+
+    mb_repo_action actions = MB_REPO_ACTION_NONE;
+    bool named_action = false;
+    for (size_t i = 0; i < qp_count && valid; i++) {
+        if (strcmp(qp[i].key, "action") != 0) continue;
+        named_action = true;
+        if (strcmp(qp[i].value, "create") == 0)
+            actions |= MB_REPO_ACTION_CREATE;
+        else if (strcmp(qp[i].value, "update") == 0)
+            actions |= MB_REPO_ACTION_UPDATE;
+        else if (strcmp(qp[i].value, "delete") == 0)
+            actions |= MB_REPO_ACTION_DELETE;
+        else
+            valid = false;
+    }
+    if (!valid) {
+        free_string_array(collections, count);
+        return false;
+    }
+    perm->u.repo.collections = collections;
+    perm->u.repo.collection_count = count;
+    perm->u.repo.actions = named_action ? actions : MB_REPO_ACTION_ALL;
+    return true;
+}
+
+static bool parse_blob(mb_scope_permission *perm, const char *positional,
+                       const qparam *qp, size_t qp_count) {
+    static const char *const allowed[] = {"accept"};
+    if (!query_keys_allowed(qp, qp_count, allowed, 1)) return false;
+
+    char **accept = NULL;
+    size_t count = 0;
+    if (!extract_multi(positional, positional ? strlen(positional) : 0, qp,
+                       qp_count, "accept", &accept, &count))
+        return false;
+    bool valid = count > 0;
+    for (size_t i = 0; i < count && valid; i++)
+        valid = is_valid_accept(accept[i]);
+    if (!valid) {
+        free_string_array(accept, count);
+        return false;
+    }
+    perm->u.blob.accept = accept;
+    perm->u.blob.accept_count = count;
+    return true;
+}
+
+static bool parse_identity(mb_scope_permission *perm, const char *positional,
+                           const qparam *qp, size_t qp_count) {
+    static const char *const allowed[] = {"attr"};
+    char *attr = NULL;
+    if (!query_keys_allowed(qp, qp_count, allowed, 1) ||
+        !take_single(positional, qp, qp_count, "attr", &attr))
+        return false;
+    if (!is_identity_attr(attr)) {
+        free(attr);
+        return false;
+    }
+    perm->u.identity.attr = attr;
+    return true;
+}
+
+/* action defaults to "read", and "manage" implies "read". */
+static bool parse_account(mb_scope_permission *perm, const char *positional,
+                          const qparam *qp, size_t qp_count) {
+    static const char *const allowed[] = {"attr", "action"};
+    if (!query_keys_allowed(qp, qp_count, allowed, 2)) return false;
+
+    mb_account_action bits = MB_ACCOUNT_ACTION_NONE;
+    for (size_t i = 0; i < qp_count; i++) {
+        if (strcmp(qp[i].key, "action") != 0) continue;
+        if (strcmp(qp[i].value, "read") == 0)
+            bits |= MB_ACCOUNT_ACTION_READ;
+        else if (strcmp(qp[i].value, "manage") == 0)
+            bits |= MB_ACCOUNT_ACTION_MANAGE;
+        else
+            return false;
+    }
+
+    char *attr = NULL;
+    if (!take_single(positional, qp, qp_count, "attr", &attr)) return false;
+    if (!is_account_attr(attr)) {
+        free(attr);
+        return false;
+    }
+    perm->u.account.attr = attr;
+    perm->u.account.actions = bits ? bits : MB_ACCOUNT_ACTION_READ;
+    return true;
+}
+
+/* aud is always named and required, and "rpc:*?aud=*" is forbidden. */
+static bool parse_rpc(mb_scope_permission *perm, const char *positional,
+                      const qparam *qp, size_t qp_count) {
+    static const char *const allowed[] = {"lxm", "aud"};
+    if (!query_keys_allowed(qp, qp_count, allowed, 2)) return false;
+
+    char **lxm = NULL;
+    size_t count = 0;
+    if (!extract_multi(positional, positional ? strlen(positional) : 0, qp,
+                       qp_count, "lxm", &lxm, &count))
+        return false;
+    bool valid = count > 0;
+    bool wildcard = false;
+    for (size_t i = 0; i < count && valid; i++) {
+        valid = is_valid_lxm(lxm[i]);
+        if (valid && strcmp(lxm[i], "*") == 0) wildcard = true;
+    }
+
+    char *aud = NULL;
+    valid = valid && take_single(NULL, qp, qp_count, "aud", &aud) &&
+            is_valid_aud(aud) && !(wildcard && strcmp(aud, "*") == 0);
+    if (!valid) {
+        free(aud);
+        free_string_array(lxm, count);
+        return false;
+    }
+    perm->u.rpc.lxm = lxm;
+    perm->u.rpc.lxm_count = count;
+    perm->u.rpc.lxm_wildcard = wildcard;
+    perm->u.rpc.aud = aud;
+    return true;
+}
 
 mb_scope_permission *mb_scope_permission_parse(const char *str) {
     if (!str || !*str) return NULL;
@@ -265,313 +447,85 @@ mb_scope_permission *mb_scope_permission_parse(const char *str) {
         }
     }
 
-    /* Parse dynamic scope: <type>:<params> */
-    const char *colon = strchr(str, ':');
-    if (!colon) return NULL;
-
-    size_t type_len = colon - str;
-    if (type_len == 0) return NULL;
-
-    /* Determine scope type */
-    mb_scope_type type;
-    if (strncmp(str, "repo", type_len) == 0) {
-        type = MB_SCOPE_TYPE_REPO;
-    } else if (strncmp(str, "blob", type_len) == 0) {
-        type = MB_SCOPE_TYPE_BLOB;
-    } else if (strncmp(str, "identity", type_len) == 0) {
-        type = MB_SCOPE_TYPE_IDENTITY;
-    } else if (strncmp(str, "account", type_len) == 0) {
-        type = MB_SCOPE_TYPE_ACCOUNT;
-    } else if (strncmp(str, "rpc", type_len) == 0) {
-        type = MB_SCOPE_TYPE_RPC;
-    } else if (strncmp(str, "include", type_len) == 0) {
-        type = MB_SCOPE_TYPE_INCLUDE;
-    } else {
-        return NULL; /* Unknown scope type */
-    }
-
-    /* Parse parameters after colon */
-    const char *params = colon + 1;
-    const char *query = strchr(params, '?');
-    size_t positional_len = query ? (size_t)(query - params) : strlen(params);
+    static const struct {
+        const char *name;
+        mb_scope_type type;
+    } types[] = {
+        {"repo", MB_SCOPE_TYPE_REPO},
+        {"blob", MB_SCOPE_TYPE_BLOB},
+        {"identity", MB_SCOPE_TYPE_IDENTITY},
+        {"account", MB_SCOPE_TYPE_ACCOUNT},
+        {"rpc", MB_SCOPE_TYPE_RPC},
+        {"include", MB_SCOPE_TYPE_INCLUDE},
+    };
+    size_t type_len = strcspn(str, ":?");
+    if (!str[type_len]) return NULL;
+    size_t t = 0, type_count = sizeof(types) / sizeof(types[0]);
+    while (t < type_count && !(strlen(types[t].name) == type_len &&
+                               strncmp(str, types[t].name, type_len) == 0))
+        t++;
+    if (t == type_count) return NULL;
 
     mb_scope_permission *perm = calloc(1, sizeof(*perm));
     if (!perm) return NULL;
-    perm->type = type;
+    perm->type = types[t].type;
 
-    switch (type) {
-        case MB_SCOPE_TYPE_REPO: {
-            size_t coll_len = query ? (size_t)(query - params) : strlen(params);
-            char *collection = strndup(params, coll_len);
-            if (!collection) {
-                free(perm);
-                return NULL;
-            }
-
-            /* Validate collection: must be "*" or valid NSID */
-            if (strcmp(collection, "*") != 0 && !is_valid_nsid(collection)) {
-                free(collection);
-                free(perm);
-                return NULL;
-            }
-
-            perm->u.repo.collection = collection;
-
-            /* Parse actions from query string */
-            mb_repo_action actions = MB_REPO_ACTION_ALL;
-            if (query) {
-                actions = MB_REPO_ACTION_NONE;
-                const char *p = query + 1; /* Skip '?' */
-
-                /* Parse action=<value> pairs */
-                while (p && *p) {
-                    if (starts_with(p, "action=")) {
-                        p += 7; /* Skip "action=" */
-                        const char *amp = strchr(p, '&');
-                        size_t action_len = amp ? (size_t)(amp - p) : strlen(p);
-
-                        if (strncmp(p, "create", action_len) == 0) {
-                            actions |= MB_REPO_ACTION_CREATE;
-                        } else if (strncmp(p, "update", action_len) == 0) {
-                            actions |= MB_REPO_ACTION_UPDATE;
-                        } else if (strncmp(p, "delete", action_len) == 0) {
-                            actions |= MB_REPO_ACTION_DELETE;
-                        }
-
-                        p = amp ? amp + 1 : NULL;
-                    } else {
-                        /* Skip unknown parameter */
-                        const char *amp = strchr(p, '&');
-                        p = amp ? amp + 1 : NULL;
-                    }
-                }
-            }
-
-            perm->u.repo.actions = actions;
-            break;
-        }
-
-        case MB_SCOPE_TYPE_BLOB: {
-            /* blob:<mime> (single) or blob:?accept=<mime>&accept=<mime> ...
-             * (multiple, matching the reference's "accept" param, which is
-             * repeatable). */
-            qparam *qp = NULL;
-            size_t qp_count = 0;
-            if (!query_parse(query ? query + 1 : NULL, &qp, &qp_count)) {
-                free(perm);
-                return NULL;
-            }
-            static const char *const allowed[] = {"accept"};
-            if (!query_keys_allowed(qp, qp_count, allowed, 1)) {
-                query_free(qp, qp_count);
-                free(perm);
-                return NULL;
-            }
-
-            char **accept = NULL;
-            size_t accept_count = 0;
-            bool ok = extract_multi(params, positional_len, qp, qp_count,
-                                    "accept", &accept, &accept_count);
-            query_free(qp, qp_count);
-            if (!ok || accept_count == 0) {
-                free_string_array(accept, accept_count);
-                free(perm);
-                return NULL;
-            }
-            for (size_t i = 0; i < accept_count; i++) {
-                if (!is_valid_accept(accept[i])) {
-                    free_string_array(accept, accept_count);
-                    free(perm);
-                    return NULL;
-                }
-            }
-
-            perm->u.blob.accept = accept;
-            perm->u.blob.accept_count = accept_count;
-            break;
-        }
-
-        case MB_SCOPE_TYPE_IDENTITY: {
-            /* identity:handle or identity:* -- attr is positional-only:
-             * every reference call site sends it that way. */
-            qparam *qp = NULL;
-            size_t qp_count = 0;
-            if (!query_parse(query ? query + 1 : NULL, &qp, &qp_count)) {
-                free(perm);
-                return NULL;
-            }
-            if (qp_count > 0) {
-                /* No named params are recognized for identity:. */
-                query_free(qp, qp_count);
-                free(perm);
-                return NULL;
-            }
-            query_free(qp, qp_count);
-
-            if (positional_len == 0) {
-                free(perm);
-                return NULL;
-            }
-            char *attr = strndup(params, positional_len);
-            if (!attr || !is_identity_attr(attr)) {
-                free(attr);
-                free(perm);
-                return NULL;
-            }
-            perm->u.identity.attr = attr;
-            break;
-        }
-
-        case MB_SCOPE_TYPE_ACCOUNT: {
-            /* account:<attr>?action=<action>[&action=<action>] -- attr is
-             * positional-only (every reference call site sends it that
-             * way); action defaults to "read" and "manage" implies "read". */
-            qparam *qp = NULL;
-            size_t qp_count = 0;
-            if (!query_parse(query ? query + 1 : NULL, &qp, &qp_count)) {
-                free(perm);
-                return NULL;
-            }
-            static const char *const allowed[] = {"action"};
-            if (!query_keys_allowed(qp, qp_count, allowed, 1)) {
-                query_free(qp, qp_count);
-                free(perm);
-                return NULL;
-            }
-
-            if (positional_len == 0) {
-                query_free(qp, qp_count);
-                free(perm);
-                return NULL;
-            }
-            char *attr = strndup(params, positional_len);
-            if (!attr || !is_account_attr(attr)) {
-                free(attr);
-                query_free(qp, qp_count);
-                free(perm);
-                return NULL;
-            }
-
-            size_t action_count = 0;
-            for (size_t i = 0; i < qp_count; i++) {
-                if (strcmp(qp[i].key, "action") == 0) action_count++;
-            }
-            mb_account_action bits = MB_ACCOUNT_ACTION_NONE;
-            if (action_count == 0) {
-                bits = MB_ACCOUNT_ACTION_READ; /* default */
-            } else {
-                bool valid = true;
-                for (size_t i = 0; i < qp_count && valid; i++) {
-                    if (strcmp(qp[i].key, "action") != 0) continue;
-                    if (strcmp(qp[i].value, "read") == 0) {
-                        bits |= MB_ACCOUNT_ACTION_READ;
-                    } else if (strcmp(qp[i].value, "manage") == 0) {
-                        bits |= MB_ACCOUNT_ACTION_MANAGE;
-                    } else {
-                        valid = false;
-                    }
-                }
-                if (!valid) {
-                    free(attr);
-                    query_free(qp, qp_count);
-                    free(perm);
-                    return NULL;
-                }
-            }
-            query_free(qp, qp_count);
-
-            perm->u.account.attr = attr;
-            perm->u.account.actions = bits;
-            break;
-        }
-
-        case MB_SCOPE_TYPE_RPC: {
-            /* rpc:<lxm>?aud=<aud> -- lxm may be positional (single) or
-             * named/repeated ("?lxm=a&lxm=b&aud=x"); aud is always named and
-             * required. "rpc:*?aud=*" is explicitly forbidden (unbounded
-             * blanket grant). */
-            qparam *qp = NULL;
-            size_t qp_count = 0;
-            if (!query_parse(query ? query + 1 : NULL, &qp, &qp_count)) {
-                free(perm);
-                return NULL;
-            }
-            static const char *const allowed[] = {"lxm", "aud"};
-            if (!query_keys_allowed(qp, qp_count, allowed, 2)) {
-                query_free(qp, qp_count);
-                free(perm);
-                return NULL;
-            }
-
-            char **lxm = NULL;
-            size_t lxm_count = 0;
-            bool ok = extract_multi(params, positional_len, qp, qp_count, "lxm",
-                                    &lxm, &lxm_count);
-            if (!ok || lxm_count == 0) {
-                free_string_array(lxm, lxm_count);
-                query_free(qp, qp_count);
-                free(perm);
-                return NULL;
-            }
-            bool lxm_wildcard = false;
-            for (size_t i = 0; i < lxm_count; i++) {
-                if (!is_valid_lxm(lxm[i])) {
-                    free_string_array(lxm, lxm_count);
-                    query_free(qp, qp_count);
-                    free(perm);
-                    return NULL;
-                }
-                if (strcmp(lxm[i], "*") == 0) lxm_wildcard = true;
-            }
-
-            char *aud = NULL;
-            for (size_t i = 0; i < qp_count; i++) {
-                if (strcmp(qp[i].key, "aud") == 0) {
-                    if (aud) { /* aud must appear at most once */
-                        free(aud);
-                        aud = NULL;
-                        break;
-                    }
-                    aud = strdup(qp[i].value);
-                }
-            }
-            query_free(qp, qp_count);
-            if (!aud || !is_valid_aud(aud)) {
-                free(aud);
-                free_string_array(lxm, lxm_count);
-                free(perm);
-                return NULL;
-            }
-            if (lxm_wildcard && strcmp(aud, "*") == 0) {
-                /* rpc:*?aud=* would be an unbounded grant. */
-                free(aud);
-                free_string_array(lxm, lxm_count);
-                free(perm);
-                return NULL;
-            }
-
-            perm->u.rpc.lxm = lxm;
-            perm->u.rpc.lxm_count = lxm_count;
-            perm->u.rpc.lxm_wildcard = lxm_wildcard;
-            perm->u.rpc.aud = aud;
-            break;
-        }
-
-        case MB_SCOPE_TYPE_INCLUDE: {
-            /* include:<scope> - reference to another scope */
-            perm->u.static_scope.value = strdup_safe(params);
-            if (!perm->u.static_scope.value) {
-                free(perm);
-                return NULL;
-            }
-            break;
-        }
-
-        default:
+    if (perm->type == MB_SCOPE_TYPE_INCLUDE) {
+        /* include:<scope> - reference to another scope */
+        if (str[type_len] == ':')
+            perm->u.static_scope.value = strdup_safe(str + type_len + 1);
+        if (!perm->u.static_scope.value) {
             free(perm);
             return NULL;
+        }
+        return perm;
     }
 
+    const char *query = strchr(str + type_len, '?');
+    char *positional = NULL;
+    if (str[type_len] == ':') {
+        const char *start = str + type_len + 1;
+        size_t len = query ? (size_t)(query - start) : strlen(start);
+        if (len) {
+            positional = percent_decode(start, len, false);
+            if (!positional) {
+                free(perm);
+                return NULL;
+            }
+        }
+    }
+
+    qparam *qp = NULL;
+    size_t qp_count = 0;
+    bool ok = query_parse(query ? query + 1 : NULL, &qp, &qp_count);
+    if (ok) {
+        switch (perm->type) {
+            case MB_SCOPE_TYPE_REPO:
+                ok = parse_repo(perm, positional, qp, qp_count);
+                break;
+            case MB_SCOPE_TYPE_BLOB:
+                ok = parse_blob(perm, positional, qp, qp_count);
+                break;
+            case MB_SCOPE_TYPE_IDENTITY:
+                ok = parse_identity(perm, positional, qp, qp_count);
+                break;
+            case MB_SCOPE_TYPE_ACCOUNT:
+                ok = parse_account(perm, positional, qp, qp_count);
+                break;
+            case MB_SCOPE_TYPE_RPC:
+                ok = parse_rpc(perm, positional, qp, qp_count);
+                break;
+            default:
+                ok = false;
+                break;
+        }
+    }
+    query_free(qp, qp_count);
+    free(positional);
+    if (!ok) {
+        free(perm);
+        return NULL;
+    }
     return perm;
 }
 
@@ -584,7 +538,8 @@ void mb_scope_permission_free(mb_scope_permission *perm) {
             free(perm->u.static_scope.value);
             break;
         case MB_SCOPE_TYPE_REPO:
-            free(perm->u.repo.collection);
+            free_string_array(perm->u.repo.collections,
+                              perm->u.repo.collection_count);
             break;
         case MB_SCOPE_TYPE_BLOB:
             free_string_array(perm->u.blob.accept, perm->u.blob.accept_count);
@@ -665,78 +620,43 @@ void mb_scope_set_free(mb_scope_set *set) {
     memset(set, 0, sizeof(*set));
 }
 
-bool mb_scope_set_is_full_access(const mb_scope_set *set) {
-    if (!set) return false;
+/* ---- Matching ----
+ *
+ * `atproto` identifies the account and grants nothing by itself. The
+ * transitional scopes widen the granular ones exactly as the reference's
+ * ScopePermissionsTransition does. */
 
+static bool has_static_scope(const mb_scope_set *set, const char *value) {
     for (size_t i = 0; i < set->count; i++) {
         const mb_scope_permission *perm = &set->permissions[i];
-
-        /* "atproto" grants full access */
         if (perm->type == MB_SCOPE_TYPE_STATIC &&
-            strcmp(perm->u.static_scope.value, MB_SCOPE_ATPROTO) == 0) {
+            strcmp(perm->u.static_scope.value, value) == 0)
             return true;
-        }
-
-        /* Wildcard repo with all actions grants full access */
-        if (perm->type == MB_SCOPE_TYPE_REPO &&
-            strcmp(perm->u.repo.collection, "*") == 0 &&
-            perm->u.repo.actions == MB_REPO_ACTION_ALL) {
-            return true;
-        }
     }
-
     return false;
 }
 
 bool mb_scope_set_allows_repo(const mb_scope_set *set, const char *collection,
                               mb_repo_action action) {
     if (!set || !collection) return false;
-
-    /* Full access grants everything */
-    if (mb_scope_set_is_full_access(set)) return true;
+    if (has_static_scope(set, MB_SCOPE_TRANSITION_GENERIC)) return true;
 
     for (size_t i = 0; i < set->count; i++) {
         const mb_scope_permission *perm = &set->permissions[i];
-
-        if (perm->type == MB_SCOPE_TYPE_REPO) {
-            /* Check collection match */
-            bool coll_match = strcmp(perm->u.repo.collection, "*") == 0 ||
-                              strcmp(perm->u.repo.collection, collection) == 0;
-
-            /* Check action match */
-            bool action_match = (perm->u.repo.actions & action) != 0;
-
-            if (coll_match && action_match) return true;
-        }
-    }
-
-    return false;
-}
-
-bool mb_scope_set_allows_read(const mb_scope_set *set, const char *collection) {
-    if (!set || !collection) return false;
-
-    /* Full access grants everything */
-    if (mb_scope_set_is_full_access(set)) return true;
-
-    for (size_t i = 0; i < set->count; i++) {
-        const mb_scope_permission *perm = &set->permissions[i];
-
-        if (perm->type == MB_SCOPE_TYPE_REPO) {
-            /* Any repo permission grants read access to that collection */
-            if (strcmp(perm->u.repo.collection, "*") == 0 ||
-                strcmp(perm->u.repo.collection, collection) == 0) {
+        if (perm->type != MB_SCOPE_TYPE_REPO ||
+            !(perm->u.repo.actions & action))
+            continue;
+        for (size_t j = 0; j < perm->u.repo.collection_count; j++) {
+            if (strcmp(perm->u.repo.collections[j], "*") == 0 ||
+                strcmp(perm->u.repo.collections[j], collection) == 0)
                 return true;
-            }
         }
     }
-
     return false;
 }
 
 bool mb_scope_set_allows_identity(const mb_scope_set *set, const char *attr) {
     if (!set || !attr) return false;
-    if (mb_scope_set_is_full_access(set)) return true;
 
     for (size_t i = 0; i < set->count; i++) {
         const mb_scope_permission *perm = &set->permissions[i];
@@ -752,7 +672,9 @@ bool mb_scope_set_allows_identity(const mb_scope_set *set, const char *attr) {
 bool mb_scope_set_allows_account(const mb_scope_set *set, const char *attr,
                                  mb_account_action action) {
     if (!set || !attr) return false;
-    if (mb_scope_set_is_full_access(set)) return true;
+    if (action == MB_ACCOUNT_ACTION_READ && strcmp(attr, "email") == 0 &&
+        has_static_scope(set, MB_SCOPE_TRANSITION_EMAIL))
+        return true;
 
     for (size_t i = 0; i < set->count; i++) {
         const mb_scope_permission *perm = &set->permissions[i];
@@ -768,8 +690,10 @@ bool mb_scope_set_allows_account(const mb_scope_set *set, const char *attr,
 
 bool mb_scope_set_allows_blob(const mb_scope_set *set, const char *mime) {
     if (!set || !mime || !strchr(mime, '/')) return false;
-    if (mb_scope_set_is_full_access(set)) return true;
+    if (has_static_scope(set, MB_SCOPE_TRANSITION_GENERIC)) return true;
 
+    /* A Content-Type may carry parameters, and types ignore case. */
+    size_t len = strcspn(mime, "; \t");
     for (size_t i = 0; i < set->count; i++) {
         const mb_scope_permission *perm = &set->permissions[i];
         if (perm->type != MB_SCOPE_TYPE_BLOB) continue;
@@ -777,11 +701,11 @@ bool mb_scope_set_allows_blob(const mb_scope_set *set, const char *mime) {
             const char *accept = perm->u.blob.accept[j];
             if (strcmp(accept, "*/*") == 0) return true;
             size_t alen = strlen(accept);
-            if (alen > 1 && accept[alen - 1] == '*' &&
-                strncmp(accept, mime, alen - 1) == 0) {
+            if (alen > 1 && accept[alen - 1] == '*' && len >= alen - 1 &&
+                strncasecmp(accept, mime, alen - 1) == 0) {
                 return true; /* type-wildcard, e.g. image/wildcard */
             }
-            if (strcmp(accept, mime) == 0) return true;
+            if (alen == len && strncasecmp(accept, mime, len) == 0) return true;
         }
     }
     return false;
@@ -790,7 +714,10 @@ bool mb_scope_set_allows_blob(const mb_scope_set *set, const char *mime) {
 bool mb_scope_set_allows_rpc(const mb_scope_set *set, const char *lxm,
                              const char *aud) {
     if (!set || !lxm || !aud) return false;
-    if (mb_scope_set_is_full_access(set)) return true;
+    bool chat = strncmp(lxm, "chat.bsky.", 10) == 0;
+    if (has_static_scope(set, chat ? MB_SCOPE_TRANSITION_CHAT
+                                   : MB_SCOPE_TRANSITION_GENERIC))
+        return true;
 
     for (size_t i = 0; i < set->count; i++) {
         const mb_scope_permission *perm = &set->permissions[i];
@@ -804,6 +731,27 @@ bool mb_scope_set_allows_rpc(const mb_scope_set *set, const char *lxm,
         }
     }
     return false;
+}
+
+bool mb_scope_set_allows_any_blob(const mb_scope_set *set) {
+    if (!set) return false;
+    if (has_static_scope(set, MB_SCOPE_TRANSITION_GENERIC)) return true;
+    for (size_t i = 0; i < set->count; i++)
+        if (set->permissions[i].type == MB_SCOPE_TYPE_BLOB) return true;
+    return false;
+}
+
+bool mb_scope_set_allows_any_audience(const mb_scope_set *set,
+                                      const char *lxm) {
+    if (!set || !lxm) return false;
+    for (size_t i = 0; i < set->count; i++) {
+        const mb_scope_permission *perm = &set->permissions[i];
+        if (perm->type == MB_SCOPE_TYPE_RPC &&
+            mb_scope_set_allows_rpc(set, lxm, perm->u.rpc.aud))
+            return true;
+    }
+    /* No rpc: permission names it: only a transitional scope can. */
+    return mb_scope_set_allows_rpc(set, lxm, "");
 }
 
 /* ---- Consent narrowing validation ----
@@ -999,8 +947,9 @@ char *mb_scope_normalize(const char *scope_str) {
                     }
                     actions_str = action_buf;
                 }
-                buf_len_signed = asprintf(&buf, "repo:%s%s",
-                                          perm->u.repo.collection, actions_str);
+                buf_len_signed =
+                    asprintf(&buf, "repo:%s%s", perm->u.repo.collections[0],
+                             actions_str);
                 break;
             }
             case MB_SCOPE_TYPE_BLOB:

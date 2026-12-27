@@ -81,8 +81,9 @@ function splitScope(token: string): { type: string; positional: string; query: s
 }
 
 function humanizeOne(token: string): string {
-	if (token === 'atproto') return 'Full read and write access to your account';
-	if (token === 'transition:generic') return 'General API access';
+	if (token === 'atproto') return 'Sign in with your account';
+	if (token === 'transition:generic')
+		return 'Create, edit and delete your records, upload files and use apps on your behalf';
 	if (token === 'transition:email') return 'Read your email address';
 	if (token === 'transition:chat.bsky') return 'Access your direct messages';
 
@@ -99,25 +100,29 @@ function humanizeOne(token: string): string {
 			actions.length === 0
 				? 'create, edit, and delete'
 				: actions.map((a) => REPO_ACTION_LABELS[a] ?? a).join(', ');
-		const collection = positional === '*' ? 'any collection' : positional || 'a collection';
+		const named = positional ? [safeDecode(positional)] : params.getAll('collection');
+		const collection = named.includes('*') ? 'any collection' : named.join(', ') || 'a collection';
 		return `Permission to ${actionLabel} records in ${collection}`;
 	}
 
 	if (type === 'blob') {
-		const mime = positional || 'any type';
+		const named = positional ? [safeDecode(positional)] : queryParams(query).getAll('accept');
+		const mime = named.join(', ') || 'any type';
 		return `Upload files (${mime})`;
 	}
 
 	if (type === 'identity') {
-		if (positional === 'handle') return 'Change your handle';
-		if (positional === '*') return 'Manage your identity (handle, rotation keys)';
-		return `Manage your identity (${positional})`;
+		const attr = safeDecode(positional) || queryParams(query).get('attr') || '';
+		if (attr === 'handle') return 'Change your handle';
+		if (attr === '*') return 'Manage your identity (handle, rotation keys)';
+		return `Manage your identity (${attr})`;
 	}
 
 	if (type === 'account') {
 		const params = queryParams(query);
 		const manage = params.getAll('action').includes('manage');
-		const attr = ACCOUNT_ATTR_LABELS[positional] ?? positional;
+		const name = safeDecode(positional) || params.get('attr') || '';
+		const attr = ACCOUNT_ATTR_LABELS[name] ?? name;
 		return `${manage ? 'Manage' : 'View'} ${attr}`;
 	}
 
@@ -169,17 +174,8 @@ export function describeScope(token: string): string {
 	return humanizeOne(token);
 }
 
-/* Human-readable descriptions for every recognized token in a
- * space-separated scope string. "atproto" is filtered out of the list when
- * present alongside other scopes, since it already implies everything else
- * an app could ask for -- listing both is redundant, not more informative. */
+/* Human-readable descriptions for every token in a space-separated scope
+ * string. */
 export function humanizeScopes(scope: string): string[] {
-	const tokens = scopeTokens(scope);
-	if (tokens.length === 0) return [];
-	if (tokens.includes('atproto')) {
-		/* Not implied by "atproto": list private-data grants beside it. */
-		const spaces = tokens.filter((t) => splitScope(t).type === 'space');
-		return ['Full read and write access to your account', ...spaces.map(humanizeOne)];
-	}
-	return tokens.map(humanizeOne);
+	return [...new Set(scopeTokens(scope).map(humanizeOne))];
 }

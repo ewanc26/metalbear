@@ -79,7 +79,7 @@ static void test_repo_scopes(void) {
         mb_scope_permission_parse("repo:app.bsky.feed.post");
     ASSERT(perm != NULL, "should parse");
     ASSERT(perm->type == MB_SCOPE_TYPE_REPO, "should be repo type");
-    ASSERT(strcmp(perm->u.repo.collection, "app.bsky.feed.post") == 0,
+    ASSERT(strcmp(perm->u.repo.collections[0], "app.bsky.feed.post") == 0,
            "collection should match");
     ASSERT(perm->u.repo.actions == MB_REPO_ACTION_ALL,
            "should have all actions");
@@ -111,7 +111,7 @@ static void test_repo_scopes(void) {
     TEST("repo wildcard scope");
     perm = mb_scope_permission_parse("repo:*");
     ASSERT(perm != NULL, "should parse");
-    ASSERT(strcmp(perm->u.repo.collection, "*") == 0,
+    ASSERT(strcmp(perm->u.repo.collections[0], "*") == 0,
            "collection should be wildcard");
 
     mb_scope_permission_free(perm);
@@ -120,7 +120,7 @@ static void test_repo_scopes(void) {
     TEST("repo wildcard with action");
     perm = mb_scope_permission_parse("repo:*?action=create");
     ASSERT(perm != NULL, "should parse");
-    ASSERT(strcmp(perm->u.repo.collection, "*") == 0,
+    ASSERT(strcmp(perm->u.repo.collections[0], "*") == 0,
            "collection should be wildcard");
     ASSERT(perm->u.repo.actions == MB_REPO_ACTION_CREATE,
            "should have create action");
@@ -161,18 +161,15 @@ static void test_scope_set(void) {
 
 /* Test scope matching */
 static void test_scope_matching(void) {
-    TEST("full access with atproto");
+    TEST("atproto alone grants nothing");
 
     mb_scope_set set;
     mb_scope_set_parse("atproto", &set);
 
-    ASSERT(mb_scope_set_is_full_access(&set),
-           "atproto should grant full access");
-    ASSERT(mb_scope_set_allows_repo(&set, "app.bsky.feed.post",
-                                    MB_REPO_ACTION_CREATE),
-           "should allow repo create");
-    ASSERT(mb_scope_set_allows_read(&set, "app.bsky.feed.post"),
-           "should allow read");
+    ASSERT(!mb_scope_set_allows_repo(&set, "app.bsky.feed.post",
+                                     MB_REPO_ACTION_CREATE),
+           "atproto must not allow a repo write");
+    ASSERT(!mb_scope_set_allows_blob(&set, "image/png"), "nor an upload");
 
     mb_scope_set_free(&set);
     PASS();
@@ -180,7 +177,6 @@ static void test_scope_matching(void) {
     TEST("limited repo scope");
     mb_scope_set_parse("repo:app.bsky.feed.post?action=create", &set);
 
-    ASSERT(!mb_scope_set_is_full_access(&set), "should not grant full access");
     ASSERT(mb_scope_set_allows_repo(&set, "app.bsky.feed.post",
                                     MB_REPO_ACTION_CREATE),
            "should allow create on matching collection");
@@ -190,8 +186,6 @@ static void test_scope_matching(void) {
     ASSERT(!mb_scope_set_allows_repo(&set, "app.bsky.graph.follow",
                                      MB_REPO_ACTION_CREATE),
            "should not allow create on different collection");
-    ASSERT(mb_scope_set_allows_read(&set, "app.bsky.feed.post"),
-           "should allow read on matching collection");
 
     mb_scope_set_free(&set);
     PASS();
@@ -199,7 +193,6 @@ static void test_scope_matching(void) {
     TEST("wildcard repo scope");
     mb_scope_set_parse("repo:*?action=create&action=update", &set);
 
-    ASSERT(!mb_scope_set_is_full_access(&set), "should not grant full access");
     ASSERT(
         mb_scope_set_allows_repo(&set, "any.collection", MB_REPO_ACTION_CREATE),
         "should allow create on any collection");
@@ -258,70 +251,6 @@ static void test_scope_normalization(void) {
                NULL,
            "rpc scope should be preserved: got '%s'", normalized);
     free(normalized);
-    PASS();
-}
-
-/* Per-collection read enforcement (issue: narrow OAuth grants must be
- * limited to exactly the reads their scope implies -- not "any repo scope
- * matches" and not "the scope set is merely non-empty"). server.c's
- * authenticate_request gates real requests on exactly this function, so its
- * per-collection precision is what makes that gate meaningful rather than a
- * no-op. */
-static void test_read_scope_denial(void) {
-    TEST("empty scope set denies read of anything");
-    mb_scope_set set;
-    mb_scope_set_parse("", &set);
-    ASSERT(!mb_scope_set_is_full_access(&set),
-           "empty set must not be full access");
-    ASSERT(!mb_scope_set_allows_read(&set, "app.bsky.feed.post"),
-           "an empty scope set must not imply any read -- a non-empty check "
-           "alone is not sufficient enforcement");
-    mb_scope_set_free(&set);
-    PASS();
-
-    TEST("action-restricted scope allows read of its own collection only");
-    mb_scope_set_parse("repo:app.bsky.feed.post?action=create", &set);
-    ASSERT(mb_scope_set_allows_read(&set, "app.bsky.feed.post"),
-           "a scope naming the collection allows reading it, regardless of "
-           "which write action it grants");
-    ASSERT(!mb_scope_set_allows_read(&set, "app.bsky.graph.follow"),
-           "the same scope must NOT allow reading an unrelated collection -- "
-           "\"any repo scope matches\" would wrongly allow this");
-    ASSERT(!mb_scope_set_allows_read(&set, "app.bsky.actor.profile"),
-           "nor any other unrelated collection");
-    mb_scope_set_free(&set);
-    PASS();
-
-    TEST("multiple narrow scopes each cover only their own collection");
-    mb_scope_set_parse("repo:app.bsky.feed.post?action=create "
-                       "repo:app.bsky.graph.follow?action=create",
-                       &set);
-    ASSERT(mb_scope_set_allows_read(&set, "app.bsky.feed.post"),
-           "first named collection is readable");
-    ASSERT(mb_scope_set_allows_read(&set, "app.bsky.graph.follow"),
-           "second named collection is readable");
-    ASSERT(!mb_scope_set_allows_read(&set, "app.bsky.feed.like"),
-           "a third, unnamed collection is not");
-    mb_scope_set_free(&set);
-    PASS();
-
-    TEST("wildcard repo scope allows read of any collection");
-    mb_scope_set_parse("repo:*?action=create", &set);
-    ASSERT(mb_scope_set_allows_read(&set, "app.bsky.feed.post"),
-           "wildcard collection covers reads too");
-    ASSERT(mb_scope_set_allows_read(&set, "any.other.collection"),
-           "including collections never explicitly named");
-    mb_scope_set_free(&set);
-    PASS();
-
-    TEST("a non-repo scope alone denies every collection read");
-    mb_scope_set_parse("transition:generic", &set);
-    ASSERT(!mb_scope_set_is_full_access(&set),
-           "transition:generic is not full access");
-    ASSERT(!mb_scope_set_allows_read(&set, "app.bsky.feed.post"),
-           "a scope set with no repo permission at all must deny every "
-           "collection read, not fall back to allowing it");
-    mb_scope_set_free(&set);
     PASS();
 }
 
@@ -571,15 +500,76 @@ static void test_dynamic_scope_enforcement(void) {
            "rpc denied");
     mb_scope_set_free(&set);
     PASS();
+}
 
-    TEST("full access (atproto) satisfies every dynamic-scope check");
-    mb_scope_set_parse("atproto", &set);
-    ASSERT(mb_scope_set_allows_identity(&set, "handle"), "identity allowed");
-    ASSERT(mb_scope_set_allows_account(&set, "email", MB_ACCOUNT_ACTION_MANAGE),
-           "account allowed");
-    ASSERT(mb_scope_set_allows_blob(&set, "image/png"), "blob allowed");
-    ASSERT(mb_scope_set_allows_rpc(&set, "com.example.query", "did:web:x"),
-           "rpc allowed");
+static void test_transition_scopes(void) {
+    TEST("transition scopes widen as the reference does");
+    mb_scope_set set;
+    mb_scope_set_parse("atproto transition:generic", &set);
+    ASSERT(mb_scope_set_allows_repo(&set, "a.b.c", MB_REPO_ACTION_DELETE),
+           "generic writes any collection");
+    ASSERT(mb_scope_set_allows_blob(&set, "video/mp4"), "and uploads");
+    ASSERT(mb_scope_set_allows_rpc(&set, "app.bsky.feed.getTimeline",
+                                   "did:web:x#y"),
+           "and proxies");
+    ASSERT(!mb_scope_set_allows_rpc(&set, "chat.bsky.convo.getConvo",
+                                    "did:web:x#y"),
+           "but not to chat");
+    ASSERT(!mb_scope_set_allows_identity(&set, "handle"), "no identity");
+    ASSERT(!mb_scope_set_allows_account(&set, "email", MB_ACCOUNT_ACTION_READ),
+           "no email");
+    ASSERT(!mb_scope_set_allows_account(&set, "repo", MB_ACCOUNT_ACTION_MANAGE),
+           "no repo import");
+    mb_scope_set_free(&set);
+
+    mb_scope_set_parse("transition:chat.bsky transition:email", &set);
+    ASSERT(mb_scope_set_allows_rpc(&set, "chat.bsky.convo.getConvo",
+                                   "did:web:x#y"),
+           "chat");
+    ASSERT(!mb_scope_set_allows_rpc(&set, "app.bsky.feed.getTimeline",
+                                    "did:web:x#y"),
+           "chat only");
+    ASSERT(mb_scope_set_allows_account(&set, "email", MB_ACCOUNT_ACTION_READ),
+           "email read");
+    ASSERT(
+        !mb_scope_set_allows_account(&set, "email", MB_ACCOUNT_ACTION_MANAGE),
+        "email read only");
+    mb_scope_set_free(&set);
+    PASS();
+}
+
+static void test_scope_grammar(void) {
+    TEST("scopes follow the reference grammar");
+    static const char *const invalid[] = {
+        "r:*",
+        "rep:*",
+        "repos:*",
+        "repo",
+        "repo:a.b.c?action=c",
+        "repo:a.b.c?action=",
+        "repo:a.b.c?colour=red",
+        "repo:a.b.c?collection=d.e.f",
+        "repo:a.b.c%2",
+        "repo:a.b.c%00",
+        "rpc:a.b.c",
+        "rpc:a.b.c?aud=did:web:x&aud=did:web:y",
+        "identity:handle?action=manage",
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        mb_scope_permission *bad = mb_scope_permission_parse(invalid[i]);
+        ASSERT(bad == NULL, "should refuse '%s'", invalid[i]);
+    }
+
+    mb_scope_set set;
+    mb_scope_set_parse("repo?collection=a.b.c&collection=d.e.f&action=delete "
+                       "rpc?lxm=a.b.c&aud=did%3Aweb%3Ax%23y",
+                       &set);
+    ASSERT(mb_scope_set_allows_repo(&set, "d.e.f", MB_REPO_ACTION_DELETE),
+           "second named collection");
+    ASSERT(!mb_scope_set_allows_repo(&set, "d.e.f", MB_REPO_ACTION_CREATE),
+           "named action only");
+    ASSERT(mb_scope_set_allows_rpc(&set, "a.b.c", "did:web:x#y"),
+           "percent-encoded audience");
     mb_scope_set_free(&set);
     PASS();
 }
@@ -675,7 +665,8 @@ int main(void) {
     test_scope_normalization();
     test_dynamic_scopes();
     test_dynamic_scope_enforcement();
-    test_read_scope_denial();
+    test_transition_scopes();
+    test_scope_grammar();
     test_consent_narrowing();
 
     printf("\n");

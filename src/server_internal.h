@@ -405,6 +405,11 @@ char *jwt_subject(const char *token);
  * token's scope claim (caller frees; NULL if it cannot be read). Only for a
  * request metalbear_authenticate has already admitted: it verifies nothing. */
 bool request_oauth_scope(const wf_xrpc_request *req, char **out_scope);
+/* The parts of an OAuth grant only a handler can check. Both are true for a
+ * request that is not OAuth. */
+bool oauth_permits_upload(const wf_xrpc_request *req, const char *mime);
+bool oauth_permits_proxy(const metalbear_server *server,
+                         const wf_xrpc_request *req);
 
 /* The reference PDS's assertRepoAvailability, which every sync read runs
  * before touching the repository. A taken-down repository reports a

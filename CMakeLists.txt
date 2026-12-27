@@ -676,6 +676,15 @@ if(METALBEAR_BUILD_TESTS)
     target_include_directories(test_metalbear_proxy_refusal
                                PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}")
     add_test(NAME metalbear_proxy_refusal COMMAND test_metalbear_proxy_refusal)
+
+    add_executable(test_metalbear_oauth_permissions
+                   test/test_oauth_permissions.c)
+    target_link_libraries(test_metalbear_oauth_permissions
+                          PRIVATE metalbear_core)
+    target_include_directories(test_metalbear_oauth_permissions
+                               PRIVATE "${METALBEAR_CJSON_SOURCE_DIR}")
+    add_test(NAME metalbear_oauth_permissions
+             COMMAND test_metalbear_oauth_permissions)
   endif()
 
   add_executable(test_metalbear_crawl_log test/test_crawl_log.c)

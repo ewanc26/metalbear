@@ -570,24 +570,27 @@ Full OAuth 2.0 authorization server endpoints for AT Protocol OAuth flows:
 
 ### OAuth Auth Scopes
 
-Granular permission enforcement for OAuth-issued tokens, following the
-AT Protocol OAuth scope specification:
+Permissions for OAuth-issued tokens follow the AT Protocol OAuth scope
+specification and the reference PDS:
 
-- **Static scopes**: `atproto` (full access), `transition:email`,
-  `transition:generic`, `transition:chat.bsky`
-- **Dynamic repo scopes**: `repo:<collection>?action=<action>` for
-  fine-grained control over record operations
-  - Actions: `create`, `update`, `delete` (default: all)
-  - Wildcard collection: `repo:*` matches any collection
-  - Examples:
-    - `repo:app.bsky.feed.post` - all actions on posts
-    - `repo:app.bsky.feed.post?action=create` - only create posts
-    - `repo:*?action=create&action=update` - create/update any collection
+- `atproto` identifies the account. It grants no write access by itself.
+- `repo:<collection>?action=<action>` writes records. Actions are `create`,
+  `update` and `delete` (default: all); `repo:*` matches any collection, and
+  `repo?collection=a&collection=b` names several. `putRecord` needs both
+  `create` and `update`.
+- `blob:<mime>` uploads files of that type, such as `blob:image/*`.
+- `rpc:<method>?aud=<service>` calls a method on a service.
+- `identity:handle` and `identity:*` manage the handle and the DID.
+- `account:email` shows the email address, `account:email?action=manage`
+  confirms it, and `account:repo?action=manage` imports a repository.
+- `transition:generic` writes records, uploads files and calls any method
+  outside `chat.bsky.*`; `transition:chat.bsky` calls chat; `transition:email`
+  shows the email address.
+- `space:` permissions are described in `docs/spaces.md`.
 
-Scope enforcement is applied at the authentication layer for
-`com.atproto.repo.createRecord`, `putRecord`, and `deleteRecord` endpoints.
-Tokens with the `atproto` static scope or a wildcard repo scope with all
-actions retain full access.
+Permission sets (`include:`) aren't resolved, so they grant nothing. The
+transitional scopes are being phased out upstream: see
+`docs/oauth-scopes.md` for what that means here.
 
 A pushed authorisation request must name a `redirect_uri` listed in the
 client's metadata document, which is fetched from its `client_id` and must be

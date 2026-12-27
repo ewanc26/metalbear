@@ -3,6 +3,7 @@
 
 #include "metalbear/log.h"
 #include "metalbear/oauth/auth.h"
+#include "metalbear/oauth/oauth_scope.h"
 #include "metalbear/ops/metrics.h"
 #include "../twofactor/totp_routes.h"
 
@@ -248,7 +249,25 @@ wf_status get_session(void *ctx, const wf_xrpc_request *request,
                                    "Invalid access token");
         return WF_OK;
     }
-    return set_json(response, session_json(server, acct, NULL, NULL));
+    cJSON *session = session_json(server, acct, NULL, NULL);
+    /* An OAuth client sees the email only with permission to read it. */
+    char *scope = NULL;
+    if (session && request_oauth_scope(request, &scope)) {
+        mb_scope_set set;
+        bool email = false;
+        if (mb_scope_set_parse(scope, &set) == WF_OK) {
+            email = mb_scope_set_allows_account(&set, "email",
+                                                MB_ACCOUNT_ACTION_READ);
+            mb_scope_set_free(&set);
+        }
+        if (!email) {
+            cJSON_DeleteItemFromObjectCaseSensitive(session, "email");
+            cJSON_DeleteItemFromObjectCaseSensitive(session, "emailConfirmed");
+            cJSON_DeleteItemFromObjectCaseSensitive(session, "emailAuthFactor");
+        }
+    }
+    free(scope);
+    return set_json(response, session);
 }
 
 wf_status refresh_session(void *ctx, const wf_xrpc_request *request,
