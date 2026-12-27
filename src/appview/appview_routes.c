@@ -56,6 +56,12 @@ static wf_status proxy_appview(metalbear_server *server,
         return WF_OK;
     }
 
+    if (!oauth_permits_proxy(server, req)) {
+        wf_xrpc_response_set_error(resp, 403, "ScopeMissingError",
+                                   "Missing permission to call this service");
+        return WF_OK;
+    }
+
     const char *audience = NULL;
     char audience_buf[256];
     char target[8192];

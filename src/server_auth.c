@@ -469,16 +469,11 @@ static bool inactive_route_allowed(const char *nsid) {
  * supported for this endpoint') }` in createAppPassword.ts, activateAccount.ts,
  * deactivateAccount.ts, requestAccountDelete.ts, getAccountInviteCodes.ts, and
  * (with a different message, same effect) requestEmailUpdate.ts. This is
- * independent of scope breadth: even an OAuth grant scoped for full access
- * ("atproto" alone) must never reach these, only a session JWT can. The other
+ * independent of scope breadth: no OAuth grant reaches these, only a session
+ * JWT can. The other
  * three full_access_route entries (importRepo, requestPlcOperationSignature,
  * signPlcOperation) are different -- the reference allows OAuth there given a
- * matching account/identity scope, which MetalBear's scope model now DOES
- * enforce narrowly (see the repo:manage and identity:* checks further down
- * in authenticate(), just after this function's callers), so they fall
- * through to the full-access-or-nothing check below only for a session JWT
- * or an "atproto" (full-access) OAuth grant, not to bypass scope checking
- * outright.
+ * matching account/identity permission, which oauth_route_permitted checks.
  */
 /* Spaces data is private. A session reaches it only with full access, never
  * an app password. An OAuth grant reaches it only through a `space:`
@@ -495,7 +490,10 @@ static bool oauth_forbidden_route(const char *nsid) {
            strcmp(nsid, "com.atproto.server.deactivateAccount") == 0 ||
            strcmp(nsid, "com.atproto.server.requestAccountDelete") == 0 ||
            strcmp(nsid, "com.atproto.server.requestEmailUpdate") == 0 ||
-           strcmp(nsid, "com.atproto.server.getAccountInviteCodes") == 0;
+           strcmp(nsid, "com.atproto.server.getAccountInviteCodes") == 0 ||
+           strcmp(nsid, "com.atproto.server.updateEmail") == 0 ||
+           strcmp(nsid, "com.atproto.server.listAppPasswords") == 0 ||
+           strcmp(nsid, "com.atproto.server.revokeAppPassword") == 0;
 }
 
 static bool full_access_route(const char *nsid) {
@@ -580,6 +578,194 @@ static bool proxied_appview_rpc_route(const char *nsid) {
     }
     return strncmp(nsid, "chat.bsky.", 10) == 0 ||
            strncmp(nsid, "tools.ozone.", 12) == 0;
+}
+
+/* Does every write in an applyWrites body fall within the grant? */
+static bool oauth_writes_permitted(const mb_scope_set *set, const cJSON *body) {
+    const cJSON *writes =
+        body ? cJSON_GetObjectItemCaseSensitive(body, "writes") : NULL;
+    if (!cJSON_IsArray(writes) || cJSON_GetArraySize(writes) == 0) return false;
+    const cJSON *write = NULL;
+    cJSON_ArrayForEach(write, writes) {
+        const cJSON *type = cJSON_GetObjectItemCaseSensitive(write, "$type");
+        const cJSON *coll =
+            cJSON_GetObjectItemCaseSensitive(write, "collection");
+        if (!cJSON_IsString(type) || !cJSON_IsString(coll)) return false;
+        mb_repo_action action = MB_REPO_ACTION_NONE;
+        if (strcmp(type->valuestring, "com.atproto.repo.applyWrites#create") ==
+            0)
+            action = MB_REPO_ACTION_CREATE;
+        else if (strcmp(type->valuestring,
+                        "com.atproto.repo.applyWrites#update") == 0)
+            action = MB_REPO_ACTION_UPDATE;
+        else if (strcmp(type->valuestring,
+                        "com.atproto.repo.applyWrites#delete") == 0)
+            action = MB_REPO_ACTION_DELETE;
+        if (!mb_scope_set_allows_repo(set, coll->valuestring, action))
+            return false;
+    }
+    return true;
+}
+
+/*
+ * May an OAuth grant reach this route? Follows the reference's per-method
+ * permission assertions; a route not named here is refused.
+ */
+static bool oauth_route_permitted(metalbear_server *server,
+                                  const wf_xrpc_request *req,
+                                  const mb_scope_set *set) {
+    const char *nsid = req->nsid ? req->nsid : "";
+
+    /* Open to any grant: the account's own status, or public data. */
+    if (strcmp(nsid, "com.atproto.server.getSession") == 0 ||
+        strcmp(nsid, "com.atproto.server.checkAccountStatus") == 0 ||
+        strcmp(nsid, "com.atproto.repo.listMissingBlobs") == 0 ||
+        strcmp(nsid, "com.atproto.identity.getRecommendedDidCredentials") ==
+            0 ||
+        strcmp(nsid, "com.atproto.lexicon.resolveLexicon") == 0 ||
+        strcmp(nsid, "com.atproto.sync.getHead") == 0 ||
+        strcmp(nsid, "com.atproto.sync.getCheckout") == 0)
+        return true;
+
+    /* The type is checked by the handler (oauth_permits_upload): Wolfram does
+     * not show this callback the Content-Type. */
+    if (strcmp(nsid, "com.atproto.repo.uploadBlob") == 0)
+        return mb_scope_set_allows_any_blob(set);
+    if (strcmp(nsid, "com.atproto.repo.importRepo") == 0)
+        return mb_scope_set_allows_account(set, "repo",
+                                           MB_ACCOUNT_ACTION_MANAGE);
+    if (strcmp(nsid, "com.atproto.identity.requestPlcOperationSignature") ==
+            0 ||
+        strcmp(nsid, "com.atproto.identity.signPlcOperation") == 0 ||
+        strcmp(nsid, "com.atproto.identity.submitPlcOperation") == 0)
+        return mb_scope_set_allows_identity(set, "*");
+    if (strcmp(nsid, "com.atproto.identity.updateHandle") == 0)
+        return mb_scope_set_allows_identity(set, "handle");
+    if (strcmp(nsid, "com.atproto.server.requestEmailConfirmation") == 0 ||
+        strcmp(nsid, "com.atproto.server.confirmEmail") == 0)
+        return mb_scope_set_allows_account(set, "email",
+                                           MB_ACCOUNT_ACTION_MANAGE);
+
+    if (strcmp(nsid, "com.atproto.server.getServiceAuth") == 0) {
+        const cJSON *aud =
+            req->params ? cJSON_GetObjectItemCaseSensitive(req->params, "aud")
+                        : NULL;
+        const cJSON *lxm =
+            req->params ? cJSON_GetObjectItemCaseSensitive(req->params, "lxm")
+                        : NULL;
+        /* Matches getServiceAuth.ts: `const { aud, lxm = '*' } = params`. */
+        return cJSON_IsString(aud) &&
+               mb_scope_set_allows_rpc(
+                   set,
+                   cJSON_IsString(lxm) && lxm->valuestring[0] ? lxm->valuestring
+                                                              : "*",
+                   aud->valuestring);
+    }
+
+    /* A report is filed here whichever moderation service the client names,
+     * and this callback cannot see the name, so any audience will do. */
+    if (strcmp(nsid, "com.atproto.moderation.createReport") == 0)
+        return mb_scope_set_allows_any_audience(set, nsid);
+
+    /* The preferences routes are served here rather than proxied, so this
+     * server's own service id is an audience for them. */
+    bool preferences = strcmp(nsid, "app.bsky.actor.getPreferences") == 0 ||
+                       strcmp(nsid, "app.bsky.actor.putPreferences") == 0;
+    if (preferences) {
+        char aud[320];
+        snprintf(aud, sizeof(aud), "%s#atproto_pds",
+                 server->service_did ? server->service_did : "");
+        if (mb_scope_set_allows_rpc(set, nsid, aud)) return true;
+        /* A client written against the reference names the AppView. */
+        snprintf(aud, sizeof(aud), "%s#bsky_appview",
+                 server->appview_did ? server->appview_did : "");
+        return mb_scope_set_allows_rpc(set, nsid, aud);
+    }
+
+    if (proxied_appview_rpc_route(nsid)) {
+        /* Video is served here, so its audience is the AppView's. */
+        if (strncmp(nsid, "app.bsky.video.", 15) == 0) {
+            char aud[512];
+            snprintf(aud, sizeof(aud), "%s#bsky_appview",
+                     server->appview_did ? server->appview_did : "");
+            return mb_scope_set_allows_rpc(set, nsid, aud);
+        }
+        /* Wolfram does not show this callback the atproto-proxy header, so
+         * the audience is checked where the request is forwarded
+         * (oauth_permits_proxy). */
+        return mb_scope_set_allows_any_audience(set, nsid);
+    }
+
+    if (strcmp(nsid, "com.atproto.repo.applyWrites") == 0)
+        return oauth_writes_permitted(set, req->params);
+
+    const cJSON *coll =
+        req->params
+            ? cJSON_GetObjectItemCaseSensitive(req->params, "collection")
+            : NULL;
+    const char *collection = cJSON_IsString(coll) ? coll->valuestring : NULL;
+    if (strcmp(nsid, "com.atproto.repo.createRecord") == 0)
+        return mb_scope_set_allows_repo(set, collection, MB_REPO_ACTION_CREATE);
+    /* putRecord can create as well as update. */
+    if (strcmp(nsid, "com.atproto.repo.putRecord") == 0)
+        return mb_scope_set_allows_repo(set, collection,
+                                        MB_REPO_ACTION_CREATE) &&
+               mb_scope_set_allows_repo(set, collection, MB_REPO_ACTION_UPDATE);
+    if (strcmp(nsid, "com.atproto.repo.deleteRecord") == 0)
+        return mb_scope_set_allows_repo(set, collection, MB_REPO_ACTION_DELETE);
+    return false;
+}
+
+/* Every issued token carries `atproto`; one without it grants nothing. */
+static bool oauth_scope_permits(metalbear_server *server,
+                                const wf_xrpc_request *req, const char *scope) {
+    mb_scope_set set;
+    if (mb_scope_set_parse(scope, &set) != WF_OK) return false;
+    bool atproto = false;
+    for (size_t i = 0; i < set.count; i++)
+        if (set.permissions[i].type == MB_SCOPE_TYPE_STATIC &&
+            strcmp(set.permissions[i].u.static_scope.value, MB_SCOPE_ATPROTO) ==
+                0)
+            atproto = true;
+    bool permitted = atproto && oauth_route_permitted(server, req, &set);
+    mb_scope_set_free(&set);
+    return permitted;
+}
+
+bool oauth_permits_upload(const wf_xrpc_request *req, const char *mime) {
+    char *scope = NULL;
+    if (!request_oauth_scope(req, &scope)) return true;
+    mb_scope_set set;
+    bool permitted = false;
+    if (mb_scope_set_parse(scope, &set) == WF_OK) {
+        permitted = mb_scope_set_allows_blob(&set, mime);
+        mb_scope_set_free(&set);
+    }
+    free(scope);
+    return permitted;
+}
+
+bool oauth_permits_proxy(const metalbear_server *server,
+                         const wf_xrpc_request *req) {
+    char *scope = NULL;
+    if (!request_oauth_scope(req, &scope)) return true;
+    /* The reference's computeProxyTo: the atproto-proxy header verbatim if
+     * present, else "<appview_did>#bsky_appview". getFeed's further check
+     * against the feed generator's audience is not made here. */
+    char appview[512];
+    snprintf(appview, sizeof(appview), "%s#bsky_appview",
+             server->appview_did ? server->appview_did : "");
+    const char *aud = req->atproto_proxy && req->atproto_proxy[0]
+                          ? req->atproto_proxy
+                          : appview;
+    mb_scope_set set;
+    bool permitted = false;
+    if (mb_scope_set_parse(scope, &set) == WF_OK) {
+        permitted = mb_scope_set_allows_rpc(&set, req->nsid, aud);
+        mb_scope_set_free(&set);
+    }
+    free(scope);
+    return permitted;
 }
 
 /*
@@ -741,318 +927,18 @@ static wf_status authenticate_request(wf_xrpc_request *req, void *ctx) {
             return WF_ERR_PERMISSION;
         }
 
-        /* Parse the OAuth scope and enforce granular permissions.
-         *
-         * The "atproto" static scope grants full access (equivalent to a
-         * session token). Dynamic scopes like "repo:<collection>?action=<a>"
-         * grant only the specified actions on the specified collections.
-         *
-         * If the scope is NULL or empty, we treat it as full access for
-         * backwards compatibility (older tokens may not carry a scope).
-         */
-        if (space_route(req->nsid)) {
-            /* Decided by `space:` permissions alone, so none of the
-             * public-data rules below apply. */
-            if (!mb_scope_has_space(oauth_scope_str)) {
-                LOG_WARN("authenticate: no space permission did=%s nsid=%s",
-                         sub, req->nsid);
-                free(oauth_scope_str);
-                free(sub);
-                return WF_ERR_PERMISSION;
-            }
-        } else if (oauth_scope_str && oauth_scope_str[0]) {
-            mb_scope_set scope_set;
-            if (mb_scope_set_parse(oauth_scope_str, &scope_set) == WF_OK) {
-                if (!mb_scope_set_is_full_access(&scope_set)) {
-                    const char *nsid = req->nsid ? req->nsid : "";
-
-                    /* Non-repo dynamic scopes (blob:/account:/identity:/rpc:)
-                     * each gate exactly one XRPC method, matching the
-                     * reference's per-route `assertBlob`/`assertAccount`/
-                     * `assertIdentity`/`assertRpc` calls. A route handled
-                     * here is fully decided by this block; it must not also
-                     * fall into the repo/read fallback below (whose
-                     * collection lookup would find nothing for these NSIDs
-                     * and deny unconditionally). */
-                    bool scope_checked = false;
-
-                    if (strcmp(nsid, "com.atproto.repo.uploadBlob") == 0) {
-                        scope_checked = true;
-                        const char *mime =
-                            req->content_type && req->content_type[0]
-                                ? req->content_type
-                                : "application/octet-stream";
-                        if (!mb_scope_set_allows_blob(&scope_set, mime)) {
-                            LOG_WARN("authenticate: OAuth scope denied blob "
-                                     "did=%s mime=%s",
-                                     sub, mime);
-                            mb_scope_set_free(&scope_set);
-                            free(oauth_scope_str);
-                            free(sub);
-                            return WF_ERR_PERMISSION;
-                        }
-                    } else if (strcmp(nsid, "com.atproto.repo.importRepo") ==
-                               0) {
-                        scope_checked = true;
-                        if (!mb_scope_set_allows_account(
-                                &scope_set, "repo", MB_ACCOUNT_ACTION_MANAGE)) {
-                            LOG_WARN("authenticate: OAuth scope denied "
-                                     "importRepo did=%s",
-                                     sub);
-                            mb_scope_set_free(&scope_set);
-                            free(oauth_scope_str);
-                            free(sub);
-                            return WF_ERR_PERMISSION;
-                        }
-                    } else if (strcmp(nsid,
-                                      "com.atproto.identity."
-                                      "requestPlcOperationSignature") == 0 ||
-                               strcmp(nsid, "com.atproto.identity."
-                                            "signPlcOperation") == 0) {
-                        scope_checked = true;
-                        if (!mb_scope_set_allows_identity(&scope_set, "*")) {
-                            LOG_WARN("authenticate: OAuth scope denied "
-                                     "identity did=%s nsid=%s",
-                                     sub, nsid);
-                            mb_scope_set_free(&scope_set);
-                            free(oauth_scope_str);
-                            free(sub);
-                            return WF_ERR_PERMISSION;
-                        }
-                    } else if (strcmp(nsid,
-                                      "com.atproto.identity.updateHandle") ==
-                               0) {
-                        scope_checked = true;
-                        if (!mb_scope_set_allows_identity(&scope_set,
-                                                          "handle")) {
-                            LOG_WARN("authenticate: OAuth scope denied "
-                                     "updateHandle did=%s",
-                                     sub);
-                            mb_scope_set_free(&scope_set);
-                            free(oauth_scope_str);
-                            free(sub);
-                            return WF_ERR_PERMISSION;
-                        }
-                    } else if (strcmp(nsid,
-                                      "com.atproto.server.getServiceAuth") ==
-                               0) {
-                        scope_checked = true;
-                        cJSON *aud_param =
-                            req->params ? cJSON_GetObjectItemCaseSensitive(
-                                              req->params, "aud")
-                                        : NULL;
-                        cJSON *lxm_param =
-                            req->params ? cJSON_GetObjectItemCaseSensitive(
-                                              req->params, "lxm")
-                                        : NULL;
-                        const char *aud = cJSON_IsString(aud_param)
-                                              ? aud_param->valuestring
-                                              : NULL;
-                        /* Matches getServiceAuth.ts: `const { aud, lxm = '*'
-                         * } = params`. */
-                        const char *lxm = (cJSON_IsString(lxm_param) &&
-                                           lxm_param->valuestring[0])
-                                              ? lxm_param->valuestring
-                                              : "*";
-                        if (!aud ||
-                            !mb_scope_set_allows_rpc(&scope_set, lxm, aud)) {
-                            LOG_WARN("authenticate: OAuth scope denied "
-                                     "getServiceAuth did=%s lxm=%s",
-                                     sub, lxm);
-                            mb_scope_set_free(&scope_set);
-                            free(oauth_scope_str);
-                            free(sub);
-                            return WF_ERR_PERMISSION;
-                        }
-                    } else if (strcmp(nsid,
-                                      "com.atproto.moderation.createReport") ==
-                               0) {
-                        scope_checked = true;
-                        /* MetalBear handles createReport itself rather than
-                         * proxying to a configured external moderation
-                         * service (no such config exists), so the audience
-                         * is this server's own PDS service id -- the same
-                         * self-referential shape a proxied deployment's
-                         * `did#serviceId` audience takes, just naming this
-                         * server instead of a separate labeler. */
-                        char aud_buf[320];
-                        snprintf(aud_buf, sizeof(aud_buf), "%s#atproto_pds",
-                                 server->service_did ? server->service_did
-                                                     : "");
-                        if (!mb_scope_set_allows_rpc(&scope_set, nsid,
-                                                     aud_buf)) {
-                            LOG_WARN("authenticate: OAuth scope denied "
-                                     "createReport did=%s",
-                                     sub);
-                            mb_scope_set_free(&scope_set);
-                            free(oauth_scope_str);
-                            free(sub);
-                            return WF_ERR_PERMISSION;
-                        }
-                    } else if (strcmp(nsid, "app.bsky.actor.getPreferences") ==
-                                   0 ||
-                               strcmp(nsid, "app.bsky.actor.putPreferences") ==
-                                   0) {
-                        scope_checked = true;
-                        /* The reference proxies these to the AppView and
-                         * asserts rpc: there; MetalBear stores preferences
-                         * locally instead (see proxied_appview_rpc_route's
-                         * comment), so the audience is this server's own PDS
-                         * service id -- the same self-referential pattern
-                         * createReport uses above for the same reason. */
-                        char aud_buf[320];
-                        snprintf(aud_buf, sizeof(aud_buf), "%s#atproto_pds",
-                                 server->service_did ? server->service_did
-                                                     : "");
-                        if (!mb_scope_set_allows_rpc(&scope_set, nsid,
-                                                     aud_buf)) {
-                            LOG_WARN("authenticate: OAuth scope denied "
-                                     "preferences did=%s nsid=%s",
-                                     sub, nsid);
-                            mb_scope_set_free(&scope_set);
-                            free(oauth_scope_str);
-                            free(sub);
-                            return WF_ERR_PERMISSION;
-                        }
-                    } else if (proxied_appview_rpc_route(nsid)) {
-                        scope_checked = true;
-                        /* Matches the reference's computeProxyTo exactly: the
-                         * atproto-proxy header verbatim if present, else
-                         * "<appview_did>#bsky_appview" -- the fixed service
-                         * id every reference deployment's default AppView
-                         * audience uses (pipethrough.ts's defaultService).
-                         * No network resolution needed for the scope check
-                         * itself: it is a string comparison against what the
-                         * grant named, not a lookup of where the header
-                         * actually points -- that resolution only happens
-                         * later, in proxy_appview, for the request itself.
-                         *
-                         * getFeed additionally asserts against the specific
-                         * feed generator's own audience (resolved from the
-                         * feed record the request names), which is not
-                         * checked here -- that would need the same record
-                         * lookup the handler itself does, not something
-                         * cheap to repeat in this callback. A grant scoped
-                         * to exactly that generator's DID is still accepted
-                         * by proxy_appview itself failing safe elsewhere;
-                         * this gate only covers the AppView-audience half. */
-                        char aud_buf[512];
-                        const char *aud;
-                        if (req->atproto_proxy && req->atproto_proxy[0]) {
-                            aud = req->atproto_proxy;
-                        } else {
-                            snprintf(
-                                aud_buf, sizeof(aud_buf), "%s#bsky_appview",
-                                server->appview_did ? server->appview_did : "");
-                            aud = aud_buf;
-                        }
-                        if (!mb_scope_set_allows_rpc(&scope_set, nsid, aud)) {
-                            LOG_WARN("authenticate: OAuth scope denied "
-                                     "appview proxy did=%s nsid=%s aud=%s",
-                                     sub, nsid, aud);
-                            mb_scope_set_free(&scope_set);
-                            free(oauth_scope_str);
-                            free(sub);
-                            return WF_ERR_PERMISSION;
-                        }
-                    }
-
-                    if (!scope_checked) {
-                        /* Determine the collection and action from the
-                         * request */
-                        mb_repo_action action = MB_REPO_ACTION_NONE;
-                        const char *collection = NULL;
-                        cJSON *coll_param = NULL;
-
-                        if (strcmp(nsid, "com.atproto.repo.createRecord") ==
-                            0) {
-                            action = MB_REPO_ACTION_CREATE;
-                            coll_param = req->params
-                                             ? cJSON_GetObjectItemCaseSensitive(
-                                                   req->params, "collection")
-                                             : NULL;
-                        } else if (strcmp(nsid, "com.atproto.repo.putRecord") ==
-                                   0) {
-                            action = MB_REPO_ACTION_UPDATE;
-                            coll_param = req->params
-                                             ? cJSON_GetObjectItemCaseSensitive(
-                                                   req->params, "collection")
-                                             : NULL;
-                        } else if (strcmp(nsid,
-                                          "com.atproto.repo.deleteRecord") ==
-                                   0) {
-                            action = MB_REPO_ACTION_DELETE;
-                            coll_param = req->params
-                                             ? cJSON_GetObjectItemCaseSensitive(
-                                                   req->params, "collection")
-                                             : NULL;
-                        }
-
-                        collection = cJSON_IsString(coll_param)
-                                         ? coll_param->valuestring
-                                         : NULL;
-
-                        /* A collection may also arrive on a read that isn't
-                         * one of the three write NSIDs above (e.g. a future
-                         * or currently-public route reached with an OAuth
-                         * token). Recover it generically so a matching repo
-                         * scope is honored for those too, rather than only
-                         * for writes. */
-                        if (action == MB_REPO_ACTION_NONE && !collection) {
-                            cJSON *generic_coll =
-                                req->params ? cJSON_GetObjectItemCaseSensitive(
-                                                  req->params, "collection")
-                                            : NULL;
-                            collection = cJSON_IsString(generic_coll)
-                                             ? generic_coll->valuestring
-                                             : NULL;
-                        }
-
-                        if (action != MB_REPO_ACTION_NONE && collection) {
-                            if (!mb_scope_set_allows_repo(&scope_set,
-                                                          collection, action)) {
-                                LOG_WARN(
-                                    "authenticate: OAuth scope denied "
-                                    "did=%s nsid=%s collection=%s action=%d",
-                                    sub, nsid, collection, action);
-                                mb_scope_set_free(&scope_set);
-                                free(oauth_scope_str);
-                                free(sub);
-                                return WF_ERR_PERMISSION;
-                            }
-                        } else if (action == MB_REPO_ACTION_NONE) {
-                            /* Read or non-repo operation reaching this point
-                             * without full ("atproto") access. A narrowly
-                             * scoped OAuth grant must be limited to exactly
-                             * the reads its scope implies: a matching repo
-                             * scope for the request's collection, nothing
-                             * broader. The AT Protocol OAuth spec requires
-                             * every authorization request to include
-                             * "atproto" (https://atproto.com/specs/oauth),
-                             * so a grant that omits it and also carries no
-                             * collection-scoped repo permission has no basis
-                             * to read anything through this path -- deny
-                             * outright rather than falling back to an
-                             * implicit allow, which is what let any
-                             * non-empty, non-full scope set reach every
-                             * authenticated read regardless of what it
-                             * actually named. */
-                            if (!mb_scope_set_allows_read(&scope_set,
-                                                          collection)) {
-                                LOG_WARN(
-                                    "authenticate: OAuth scope denied read "
-                                    "did=%s nsid=%s collection=%s",
-                                    sub, nsid, collection ? collection : "-");
-                                mb_scope_set_free(&scope_set);
-                                free(oauth_scope_str);
-                                free(sub);
-                                return WF_ERR_PERMISSION;
-                            }
-                        }
-                    }
-                }
-            }
-            mb_scope_set_free(&scope_set);
+        /* Spaces routes are decided by `space:` permissions alone, so none
+         * of the public-data rules apply to them. */
+        bool permitted =
+            space_route(req->nsid)
+                ? mb_scope_has_space(oauth_scope_str)
+                : oauth_scope_permits(server, req, oauth_scope_str);
+        if (!permitted) {
+            LOG_WARN("authenticate: OAuth scope denied did=%s nsid=%s", sub,
+                     req->nsid ? req->nsid : "-");
+            free(oauth_scope_str);
+            free(sub);
+            return WF_ERR_PERMISSION;
         }
         free(oauth_scope_str);
     } else {

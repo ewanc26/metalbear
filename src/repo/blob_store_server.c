@@ -253,6 +253,11 @@ wf_status upload_blob(void *ctx, const wf_xrpc_request *request,
     const char *mime = request->content_type && request->content_type[0]
                            ? request->content_type
                            : "application/octet-stream";
+    if (!oauth_permits_upload(request, mime)) {
+        wf_xrpc_response_set_error(response, 403, "ScopeMissingError",
+                                   "Missing permission to upload this type");
+        return WF_OK;
+    }
     wf_cid cid;
     if (wf_cid_of_bytes(request->body, request->body_len, &cid) != WF_OK) {
         wf_xrpc_response_set_error(response, 500, "InternalError",

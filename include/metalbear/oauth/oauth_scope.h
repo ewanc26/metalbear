@@ -8,6 +8,8 @@
  *     "identity:<attr>", "account:<attr>?action=<action>",
  * "rpc:<lxm>?aud=<aud>"
  *
+ * `atproto` identifies the account and grants nothing by itself.
+ *
  * Grammar mirrors bluesky-social/atproto's
  * packages/oauth/oauth-scopes/src/scopes/ (identity-permission.ts, etc.)
  * exactly (positional param before '?', named params after):
@@ -88,7 +90,8 @@ typedef struct mb_scope_permission {
             char *value; /* "atproto", "transition:email", etc. */
         } static_scope;
         struct {
-            char *collection; /* NSID or "*" */
+            char **collections; /* each "*" or an NSID */
+            size_t collection_count;
             mb_repo_action actions;
         } repo;
         struct {
@@ -132,13 +135,6 @@ int mb_scope_set_parse(const char *scope_str, mb_scope_set *out);
 void mb_scope_set_free(mb_scope_set *set);
 
 /**
- * Check if a scope set grants full "atproto" access.
- * This is true if the set contains "atproto" or a wildcard repo scope
- * with all actions.
- */
-bool mb_scope_set_is_full_access(const mb_scope_set *set);
-
-/**
  * Check if a repo operation is allowed by the scope set.
  * @param collection The NSID of the collection being accessed
  * @param action The action being performed (create, update, or delete)
@@ -146,13 +142,6 @@ bool mb_scope_set_is_full_access(const mb_scope_set *set);
  */
 bool mb_scope_set_allows_repo(const mb_scope_set *set, const char *collection,
                               mb_repo_action action);
-
-/**
- * Check if a scope set allows reading a collection.
- * Read access is granted if any repo permission matches the collection
- * (since repo permissions grant both read and write).
- */
-bool mb_scope_set_allows_read(const mb_scope_set *set, const char *collection);
 
 /**
  * Check if a scope set allows the given identity attribute
@@ -188,6 +177,14 @@ bool mb_scope_set_allows_blob(const mb_scope_set *set, const char *mime);
  */
 bool mb_scope_set_allows_rpc(const mb_scope_set *set, const char *lxm,
                              const char *aud);
+
+/**
+ * Whether `set` permits uploading some type, and calling `lxm` on some
+ * service. For a caller that cannot see the request's Content-Type or
+ * atproto-proxy header; the handler then checks the exact value.
+ */
+bool mb_scope_set_allows_any_blob(const mb_scope_set *set);
+bool mb_scope_set_allows_any_audience(const mb_scope_set *set, const char *lxm);
 
 /**
  * Normalize a scope string (deduplicate, sort, validate).
