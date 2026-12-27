@@ -585,7 +585,8 @@ specification and the reference PDS:
   confirms it, and `account:repo?action=manage` imports a repository.
 - `transition:generic` writes records, uploads files and calls any method
   outside `chat.bsky.*`; `transition:chat.bsky` calls chat; `transition:email`
-  shows the email address.
+  shows the email address. Methods MetalBear only forwards aren't covered yet
+  (see the gaps in `docs/oauth-scopes.md`).
 - `space:` permissions are described in `docs/spaces.md`.
 
 Permission sets (`include:`) aren't resolved, so they grant nothing. The

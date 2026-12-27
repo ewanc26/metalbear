@@ -10,7 +10,15 @@ A grant does what its scopes say (see the README). `atproto` alone signs the
 account in and lets the app read the account's session and status, nothing
 more.
 
-If an app stops working with "permission" errors, check which scopes it asked
+Most refusals reach the app as `401 AuthenticationRequired`, which some apps
+show as a signed-out session. The server log has the reason:
+
+```
+authenticate: OAuth scope denied did=<account> nsid=<method>
+```
+
+A refused file type, `atproto-proxy` destination or video upload answers
+`403 ScopeMissingError` instead. Either way, check which scopes the app asked
 for on the account page's list of authorised apps. It has to request the
 permissions it uses, or `transition:generic`.
 
