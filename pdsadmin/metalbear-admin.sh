@@ -45,13 +45,13 @@ function curl_cmd_post_nofail {
 function require_account {
   : "${METALBEAR_HOSTNAME:?is not set}" "${METALBEAR_ADMIN_PASSWORD:?is not set}"
   if [[ ! "$1" =~ ^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$ ]]; then
-    echo "ERROR: not a valid DID" >/dev/stderr
+    echo "ERROR: not a valid DID" >&2
     exit 1
   fi
   if ! curl_cmd_get --user "admin:${METALBEAR_ADMIN_PASSWORD}" --output /dev/null \
       --get --data-urlencode "did=$1" \
       "https://${METALBEAR_HOSTNAME}/xrpc/com.atproto.admin.getAccountInfo"; then
-    echo "ERROR: could not find the account $1" >/dev/stderr
+    echo "ERROR: could not find the account $1" >&2
     exit 1
   fi
 }
@@ -66,7 +66,7 @@ if [[ "${COMMAND}" == "account" ]]; then
   # ---- account list ----
   if [[ "${SUBCOMMAND}" == "list" ]]; then
     if [[ -z "${METALBEAR_HOSTNAME:-}" ]]; then
-      echo "ERROR: METALBEAR_HOSTNAME is not set" >/dev/stderr
+      echo "ERROR: METALBEAR_HOSTNAME is not set" >&2
       exit 1
     fi
     # searchAccounts holds every account, at most 100 to a page. listRepos
@@ -87,7 +87,7 @@ if [[ "${COMMAND}" == "account" ]]; then
       NEXT="$(jq --raw-output '.cursor // ""' <<<"${PAGE}")"
       [[ -n "${NEXT}" ]] || break
       if [[ "${NEXT}" == "${CURSOR}" ]]; then
-        echo "ERROR: the server repeated a cursor; the list is incomplete" >/dev/stderr
+        echo "ERROR: the server repeated a cursor; the list is incomplete" >&2
         exit 1
       fi
       CURSOR="${NEXT}"
@@ -108,8 +108,8 @@ if [[ "${COMMAND}" == "account" ]]; then
     fi
 
     if [[ -z "${EMAIL}" || -z "${HANDLE}" ]]; then
-      echo "ERROR: missing EMAIL and/or HANDLE parameters." >/dev/stderr
-      echo "Usage: $0 account create <EMAIL> <HANDLE>" >/dev/stderr
+      echo "ERROR: missing EMAIL and/or HANDLE parameters." >&2
+      echo "Usage: $0 account create <EMAIL> <HANDLE>" >&2
       exit 1
     fi
 
@@ -126,8 +126,8 @@ if [[ "${COMMAND}" == "account" ]]; then
     DID="$(echo "${RESULT}" | jq --raw-output '.did')"
     if [[ "${DID}" != did:* ]]; then
       ERR="$(echo "${RESULT}" | jq --raw-output '.message | tostring | gsub("\\p{Cc}"; "")')"
-      echo "ERROR: ${ERR}" >/dev/stderr
-      echo "Usage: $0 account create <EMAIL> <HANDLE>" >/dev/stderr
+      echo "ERROR: ${ERR}" >&2
+      echo "Usage: $0 account create <EMAIL> <HANDLE>" >&2
       exit 1
     fi
 
@@ -145,14 +145,14 @@ if [[ "${COMMAND}" == "account" ]]; then
     DID="${1:-}"
 
     if [[ "${DID}" == "" ]]; then
-      echo "ERROR: missing DID parameter." >/dev/stderr
-      echo "Usage: $0 account delete <DID>" >/dev/stderr
+      echo "ERROR: missing DID parameter." >&2
+      echo "Usage: $0 account delete <DID>" >&2
       exit 1
     fi
 
     if [[ "${DID}" != did:* ]]; then
-      echo "ERROR: DID parameter must start with \"did:\"." >/dev/stderr
-      echo "Usage: $0 account delete <DID>" >/dev/stderr
+      echo "ERROR: DID parameter must start with \"did:\"." >&2
+      echo "Usage: $0 account delete <DID>" >&2
       exit 1
     fi
 
@@ -176,14 +176,14 @@ if [[ "${COMMAND}" == "account" ]]; then
     TAKEDOWN_REF="$(date +%s)"
 
     if [[ "${DID}" == "" ]]; then
-      echo "ERROR: missing DID parameter." >/dev/stderr
-      echo "Usage: $0 account takedown <DID>" >/dev/stderr
+      echo "ERROR: missing DID parameter." >&2
+      echo "Usage: $0 account takedown <DID>" >&2
       exit 1
     fi
 
     if [[ "${DID}" != did:* ]]; then
-      echo "ERROR: DID parameter must start with \"did:\"." >/dev/stderr
-      echo "Usage: $0 account takedown <DID>" >/dev/stderr
+      echo "ERROR: DID parameter must start with \"did:\"." >&2
+      echo "Usage: $0 account takedown <DID>" >&2
       exit 1
     fi
 
@@ -214,14 +214,14 @@ EOF
     DID="${1:-}"
 
     if [[ "${DID}" == "" ]]; then
-      echo "ERROR: missing DID parameter." >/dev/stderr
-      echo "Usage: $0 account untakedown <DID>" >/dev/stderr
+      echo "ERROR: missing DID parameter." >&2
+      echo "Usage: $0 account untakedown <DID>" >&2
       exit 1
     fi
 
     if [[ "${DID}" != did:* ]]; then
-      echo "ERROR: DID parameter must start with \"did:\"." >/dev/stderr
-      echo "Usage: $0 account untakedown <DID>" >/dev/stderr
+      echo "ERROR: DID parameter must start with \"did:\"." >&2
+      echo "Usage: $0 account untakedown <DID>" >&2
       exit 1
     fi
 
@@ -252,14 +252,14 @@ EOF
     PASSWORD="$(openssl rand -base64 30 | tr -d "=+/" | cut -c1-24)"
 
     if [[ "${DID}" == "" ]]; then
-      echo "ERROR: missing DID parameter." >/dev/stderr
-      echo "Usage: $0 account reset-password <DID>" >/dev/stderr
+      echo "ERROR: missing DID parameter." >&2
+      echo "Usage: $0 account reset-password <DID>" >&2
       exit 1
     fi
 
     if [[ "${DID}" != did:* ]]; then
-      echo "ERROR: DID parameter must start with \"did:\"." >/dev/stderr
-      echo "Usage: $0 account reset-password <DID>" >/dev/stderr
+      echo "ERROR: DID parameter must start with \"did:\"." >&2
+      echo "Usage: $0 account reset-password <DID>" >&2
       exit 1
     fi
 
@@ -276,14 +276,14 @@ EOF
     echo
 
   else
-    echo "Unknown subcommand: account ${SUBCOMMAND}" >/dev/stderr
+    echo "Unknown subcommand: account ${SUBCOMMAND}" >&2
     exit 1
   fi
 
 elif [[ "${COMMAND}" == "create-invite-code" ]]; then
   USE_COUNT="${1:-1}"
   if [[ -z "${METALBEAR_HOSTNAME:-}" ]]; then
-    echo "ERROR: METALBEAR_HOSTNAME is not set" >/dev/stderr
+    echo "ERROR: METALBEAR_HOSTNAME is not set" >&2
     exit 1
   fi
   curl_cmd_post \
@@ -296,16 +296,16 @@ elif [[ "${COMMAND}" == "export-account" ]]; then
   DID="${1:-}"
   OUTPUT_FILE="${2:-}"
   if [[ -z "${DID}" || -z "${OUTPUT_FILE}" ]]; then
-    echo "ERROR: export-account requires a DID and an output file." >/dev/stderr
-    echo "Usage: $0 export-account <DID> <FILE.tar>" >/dev/stderr
+    echo "ERROR: export-account requires a DID and an output file." >&2
+    echo "Usage: $0 export-account <DID> <FILE.tar>" >&2
     exit 1
   fi
   if [[ -z "${METALBEAR_HOSTNAME:-}" ]]; then
-    echo "ERROR: METALBEAR_HOSTNAME is not set" >/dev/stderr
+    echo "ERROR: METALBEAR_HOSTNAME is not set" >&2
     exit 1
   fi
   if [[ -z "${METALBEAR_ADMIN_PASSWORD:-}" ]]; then
-    echo "ERROR: METALBEAR_ADMIN_PASSWORD is not set" >/dev/stderr
+    echo "ERROR: METALBEAR_ADMIN_PASSWORD is not set" >&2
     exit 1
   fi
   # The route returns application/x-tar; write it straight to the requested
@@ -320,7 +320,7 @@ elif [[ "${COMMAND}" == "export-account" ]]; then
     mv -f "${TMP_FILE}" "${OUTPUT_FILE}"
   else
     rm -f "${TMP_FILE}"
-    echo "ERROR: export failed for ${DID}" >/dev/stderr
+    echo "ERROR: export failed for ${DID}" >&2
     exit 1
   fi
   echo "Wrote ${OUTPUT_FILE}"
@@ -331,12 +331,12 @@ elif [[ "${COMMAND}" == "request-crawl" ]]; then
     RELAY_HOSTS="${METALBEAR_CRAWLERS:-}"
   fi
   if [[ -z "${RELAY_HOSTS}" ]]; then
-    echo "ERROR: missing RELAY HOST parameter." >/dev/stderr
-    echo "Usage: $0 request-crawl <RELAY HOST>[,<RELAY HOST>,...]" >/dev/stderr
+    echo "ERROR: missing RELAY HOST parameter." >&2
+    echo "Usage: $0 request-crawl <RELAY HOST>[,<RELAY HOST>,...]" >&2
     exit 1
   fi
   if [[ -z "${METALBEAR_HOSTNAME:-}" ]]; then
-    echo "ERROR: METALBEAR_HOSTNAME is not set" >/dev/stderr
+    echo "ERROR: METALBEAR_HOSTNAME is not set" >&2
     exit 1
   fi
 
