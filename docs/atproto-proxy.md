@@ -27,13 +27,14 @@ bare DID and service id are checked before any network resolution:
   legacy `atproto_bsky_chat` id);
 - the well-known Bluesky labeler DID `did:plc:ar7c4by46qjdydhdevvrndac`
   with `atproto_labeler`;
-- the configured `server.mod_service_did` with `atproto_labeler`; and
+- the configured `server.mod_service_did` with `atproto_labeler`;
+- `did:web:api.bsky.app#bsky_notif`, for push registration; and
 - any entry in `appview.proxy_destinations` (`METALBEAR_PROXY_DESTINATIONS`),
   a comma-separated list of `<did>` or `<did>#<service_id>`. A bare DID allows
   any known service id; a `#service_id` entry narrows it to that service.
 
-Known service ids are `bsky_chat`, `atproto_labeler` and the two AppView ids
-`bsky_appview` / `atproto_bsky_app`. A client asking for any other destination
+Known service ids are `bsky_chat`, `atproto_labeler`, `bsky_notif` and the two
+AppView ids `bsky_appview` / `atproto_bsky_app`. A client asking for any other destination
 or service id gets `403 Forbidden` with an `atproto-proxy destination is not
 allowed` error; the refusal increments `metalbear_proxy_refusals_total`. The
 request still passed through authentication and rate limiting, so per-user
@@ -42,6 +43,13 @@ limits continue to apply.
 The `atproto-accept-labelers` header rides through with every proxied request,
 so label hydration works on proxied reads. `x-bsky-topics` and other
 `x-atproto-*` headers are forwarded as well.
+
+## Push registration
+
+`app.bsky.notification.registerPush` and `unregisterPush` name a `serviceDid`.
+If it is the AppView, the call goes there as any other. If not, it goes to that
+service's `#bsky_notif` endpoint with a token addressed to it, so the service
+must be on the list above, and an OAuth app needs permission for it.
 
 ## Response streaming
 
