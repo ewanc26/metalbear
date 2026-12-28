@@ -40,6 +40,22 @@ function curl_cmd_post_nofail {
        --header "Content-Type: application/json" "$@"
 }
 
+# Stops unless the DID is well formed and hosted here: the server answers 200
+# to a takedown or deletion of a DID it has never heard of.
+function require_account {
+  : "${METALBEAR_HOSTNAME:?is not set}" "${METALBEAR_ADMIN_PASSWORD:?is not set}"
+  if [[ ! "$1" =~ ^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$ ]]; then
+    echo "ERROR: not a valid DID" >/dev/stderr
+    exit 1
+  fi
+  if ! curl_cmd_get --user "admin:${METALBEAR_ADMIN_PASSWORD}" --output /dev/null \
+      --get --data-urlencode "did=$1" \
+      "https://${METALBEAR_HOSTNAME}/xrpc/com.atproto.admin.getAccountInfo"; then
+    echo "ERROR: could not find the account $1" >/dev/stderr
+    exit 1
+  fi
+}
+
 COMMAND="${1:-help}"
 shift || true
 
@@ -65,14 +81,19 @@ if [[ "${COMMAND}" == "account" ]]; then
         "https://${METALBEAR_HOSTNAME}/xrpc/com.atproto.admin.searchAccounts")"
       PAGE_ROWS="$(jq --raw-output \
         '.accounts[] | [.handle, .email // "", .did]
-         | map(gsub("\\p{Cc}"; "")) | @tsv' <<<"${PAGE}")"
+         | map(gsub("[\\p{Cc}\\p{Cf}]"; "") | gsub("[\\s\\p{Z}]"; "?")
+               | if . == "" then "-" else . end) | @tsv' <<<"${PAGE}")"
       ROWS+="${PAGE_ROWS:+$'\n'${PAGE_ROWS}}"
       NEXT="$(jq --raw-output '.cursor // ""' <<<"${PAGE}")"
-      [[ -n "${NEXT}" && "${NEXT}" != "${CURSOR}" ]] || break
+      [[ -n "${NEXT}" ]] || break
+      if [[ "${NEXT}" == "${CURSOR}" ]]; then
+        echo "ERROR: the server repeated a cursor; the list is incomplete" >/dev/stderr
+        exit 1
+      fi
       CURSOR="${NEXT}"
     done
     # -t rather than --table: the BSD column on macOS has no long options.
-    column -t <<<"${ROWS}"
+    column -t -s $'\t' <<<"${ROWS}"
 
   # ---- account create ----
   elif [[ "${SUBCOMMAND}" == "create" ]]; then
@@ -135,6 +156,8 @@ if [[ "${COMMAND}" == "account" ]]; then
       exit 1
     fi
 
+    require_account "${DID}"
+
     echo "This action is permanent."
     read -r -p "Are you sure you'd like to delete ${DID}? [y/N] " response
     if [[ ! "${response}" =~ ^([yY][eE][sS]|[yY])$ ]]; then
@@ -163,6 +186,8 @@ if [[ "${COMMAND}" == "account" ]]; then
       echo "Usage: $0 account takedown <DID>" >/dev/stderr
       exit 1
     fi
+
+    require_account "${DID}"
 
     PAYLOAD="$(cat <<EOF
     {
@@ -200,6 +225,8 @@ EOF
       exit 1
     fi
 
+    require_account "${DID}"
+
     PAYLOAD=$(cat <<EOF
     {
       "subject": {
@@ -235,6 +262,8 @@ EOF
       echo "Usage: $0 account reset-password <DID>" >/dev/stderr
       exit 1
     fi
+
+    require_account "${DID}"
 
     curl_cmd_post \
       --user "admin:${METALBEAR_ADMIN_PASSWORD}" \

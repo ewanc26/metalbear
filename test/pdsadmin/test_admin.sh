@@ -5,7 +5,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 ADMIN="$PWD/pdsadmin/metalbear-admin.sh"
-command -v jq >/dev/null || { echo "SKIP: jq is not installed"; exit 77; }
+for tool in jq openssl column; do
+  command -v "$tool" >/dev/null || { echo "SKIP: $tool is not installed"; exit 77; }
+done
 
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
@@ -18,6 +20,7 @@ cat >"$T/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/calls"
 case "$*" in
+  *did:plc:missing*getAccountInfo) exit 22 ;;
   *cursor=did:plc:one*searchAccounts) cat "$STUB_DIR/page2" ;;
   *searchAccounts) cat "$STUB_DIR/page1" ;;
   *createInviteCode) echo '{"code":"invite"}' ;;
@@ -52,7 +55,7 @@ run account reset-password "$DID" && called "$ROUTE.updateAccountPassword" ||
 ok "takedown, untakedown and reset-password call their routes"
 
 run account delete "$DID" <<<n || die "a declined delete should exit 0"
-quiet || die "a declined delete sent a request"
+! called deleteAccount || die "a declined delete sent the request"
 ok "delete answered n sends nothing"
 run account delete "$DID" <<<y || die "account delete refused a DID"
 called "$ROUTE.deleteAccount" && called "\"did\": \"$DID\"" || die "delete payload"
@@ -67,6 +70,16 @@ for command in delete takedown untakedown reset-password; do
 done
 ok "a missing or non-DID argument is refused"
 
+for command in delete takedown untakedown reset-password; do
+  ! run account "$command" did:plc:missing <<<y ||
+    die "account $command reported success for an unknown DID"
+  [[ "$(wc -l <"$T/calls")" -eq 1 ]] || die "account $command acted on an unknown DID"
+  ! run account "$command" 'did:plc:a", "did": "did:plc:b' <<<y ||
+    die "account $command accepted a malformed DID"
+  quiet || die "account $command sent a malformed DID"
+done
+ok "an unknown or malformed DID is refused before anything changes"
+
 printf '%s' '{"accounts":[{"did":"did:plc:one","handle":"one.test","email":"one@example.com"}],"cursor":"did:plc:one"}' >"$T/page1"
 printf '%s' '{"accounts":[{"did":"did:plc:two","handle":"two.test"}]}' >"$T/page2"
 run account list || die "account list failed"
@@ -77,7 +90,7 @@ ok "account list follows the cursor"
 
 # A server that keeps handing back the same cursor must not loop for ever.
 printf '%s' '{"accounts":[],"cursor":"did:plc:one"}' >"$T/page2"
-run account list || die "account list failed on a repeated cursor"
+! run account list || die "a truncated list should not exit 0"
 [[ "$(wc -l <"$T/calls")" -eq 2 ]] || die "a repeated cursor was followed"
 ok "account list stops on a repeated cursor"
 
@@ -86,6 +99,14 @@ run account list || die "account list failed"
 [[ -z "$(LC_ALL=C tr -d '\n -~' <"$T/out")" ]] || die "account list printed control bytes"
 grep -q 'a]0;x2J@example.com' "$T/out" || die "account list lost printable text"
 ok "account list strips control characters"
+
+# An email is free text, so it must not be able to stand in another column.
+printf '%s' '{"accounts":[{"did":"did:plc:one","handle":"one.test","email":"a@b.c   did:plc:two\u202e"},{"did":"did:plc:three","handle":"three.test"}]}' >"$T/page1"
+run account list || die "account list failed"
+[[ "$(awk 'NR > 1 { print NF, $NF }' "$T/out")" == $'3 did:plc:one\n3 did:plc:three' ]] ||
+  die "a row does not have exactly three columns"
+! grep -q $'\xe2\x80\xae' "$T/out" || die "a direction override was printed"
+ok "account list keeps each value in its own column"
 
 printf '%s' '{"error":"InvalidRequest","message":"no\u001b[2J thanks"}' >"$T/refusal"
 ! run account create a@example.com a.pds.invalid || die "a refused create succeeded"
