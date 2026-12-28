@@ -757,6 +757,7 @@ wf_status metalbear_account_store_prefs_get(metalbear_account_store *store,
                            &stmt, nullptr) != SQLITE_OK ||
         sqlite3_step(stmt) != SQLITE_ROW) {
         *out_json = strdup("{\"preferences\":[]}");
+        sqlite3_finalize(stmt);
         pthread_mutex_unlock(&store->mutex);
         return *out_json ? WF_OK : WF_ERR_ALLOC;
     }

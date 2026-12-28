@@ -218,6 +218,32 @@ wf_status get_actor_preferences(void *ctx, const wf_xrpc_request *request,
     return set_json(response, root);
 }
 
+/* A writer without full access replaces only the preferences it may see, so
+ * the stored full-access-only ones are carried into its list. */
+static wf_status keep_hidden_prefs(metalbear_account_store *store,
+                                   cJSON *prefs) {
+    char *json = NULL;
+    wf_status status = metalbear_account_store_prefs_get(store, &json);
+    if (status != WF_OK) return status;
+    cJSON *root = cJSON_Parse(json);
+    free(json);
+    cJSON *stored = cJSON_GetObjectItemCaseSensitive(root, "preferences");
+    cJSON *item = cJSON_IsArray(stored) ? stored->child : NULL;
+    while (item && status == WF_OK) {
+        cJSON *next = item->next;
+        if (pref_is_type(item, PERSONAL_DETAILS_PREF_TYPE)) {
+            cJSON_DetachItemViaPointer(stored, item);
+            if (!cJSON_AddItemToArray(prefs, item)) {
+                cJSON_Delete(item);
+                status = WF_ERR_ALLOC;
+            }
+        }
+        item = next;
+    }
+    cJSON_Delete(root);
+    return status;
+}
+
 wf_status put_actor_preferences(void *ctx, const wf_xrpc_request *request,
                                 wf_xrpc_response *response) {
     metalbear_server *server = ctx;
@@ -246,7 +272,8 @@ wf_status put_actor_preferences(void *ctx, const wf_xrpc_request *request,
                                    "preferences must be an array");
         return WF_OK;
     }
-    if (!request_has_access_full(request, acct)) {
+    bool full_access = request_has_access_full(request, acct);
+    if (!full_access) {
         /* hasAccessFull=false: refuse to persist the full-access-only pref
          * (upstream transactor's forbiddenPrefs check) and drop the derived
          * read-only pref below, which upstream never stores. */
@@ -278,6 +305,12 @@ wf_status put_actor_preferences(void *ctx, const wf_xrpc_request *request,
             }
             item = next;
         }
+    }
+    if (!full_access && keep_hidden_prefs(acct->account, prefs) != WF_OK) {
+        cJSON_Delete(parsed);
+        wf_xrpc_response_set_error(response, 500, "InternalError",
+                                   "failed to read preferences");
+        return WF_OK;
     }
     char *body_copy = cJSON_PrintUnformatted(parsed);
     cJSON_Delete(parsed);
