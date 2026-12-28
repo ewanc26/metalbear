@@ -977,6 +977,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_repo_car.cpp")
   target_link_libraries(verify_repo_car PRIVATE OpenSSL::Crypto CURL::libcurl)
 endif()
 
+# pdsadmin/metalbear-admin.sh against a stub curl.
+if(METALBEAR_BUILD_TESTS)
+  add_test(NAME metalbear_admin_cli
+           COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/pdsadmin/test_admin.sh")
+  set_tests_properties(metalbear_admin_cli PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # Offline maintenance helper used by pdsadmin against a stopped data dir.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/metalbear_maint.c")
   add_executable(metalbear-maint tools/metalbear_maint.c)

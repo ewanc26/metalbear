@@ -17,6 +17,7 @@ into the next version's. Releases made before it existed are described only by t
 - OAuth apps can now use `getServiceAuth`, and see the account's email only with permission to. `blob:` and `rpc:` permissions are checked against the file type and the `atproto-proxy` destination. ([#386](https://github.com/ewanc26/metalbear/issues/386))
 
 - `metalbear-maintenance.sh` now works on macOS, which has no `flock` command, and no longer says another command holds the lock when the lock tool is missing. ([#394](https://github.com/ewanc26/metalbear/issues/394))
+- `metalbear-admin account delete`, `takedown`, `untakedown` and `reset-password` accept a DID again. They always reported it as missing. ([#392](https://github.com/ewanc26/metalbear/issues/392))
 
 ## [0.69.0] - 2026-12-26
 
