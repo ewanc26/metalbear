@@ -418,15 +418,43 @@ wf_status appview_get_post_thread(void *ctx, const wf_xrpc_request *req,
     return appview_signed(ctx, req, resp);
 }
 
-/* Push registration is per-account state on the AppView. */
+/* registerPush and unregisterPush name the notification service in
+ * `serviceDid`. As on the reference PDS, the token is addressed to it and an
+ * OAuth grant is checked against its `#bsky_notif`. The AppView's DID goes to
+ * the AppView; any other must be an allowed proxy destination. */
+static wf_status appview_push(void *ctx, const wf_xrpc_request *req,
+                              wf_xrpc_response *resp) {
+    const cJSON *did =
+        req->params
+            ? cJSON_GetObjectItemCaseSensitive(req->params, "serviceDid")
+            : NULL;
+    /* Nothing to route by: the AppView rejects the request. */
+    if (!cJSON_IsString(did) || strncmp(did->valuestring, "did:", 4) != 0)
+        return appview_signed(ctx, req, resp);
+
+    char destination[256];
+    int n = snprintf(destination, sizeof(destination), "%s#bsky_notif",
+                     did->valuestring);
+    if (strchr(did->valuestring, '#') || n < 0 ||
+        (size_t)n >= sizeof(destination)) {
+        wf_xrpc_response_set_error(resp, 400, "InvalidRequest",
+                                   "serviceDid must be a DID");
+        return WF_OK;
+    }
+
+    wf_xrpc_request to_service = *req;
+    to_service.atproto_proxy = destination;
+    return appview_signed(ctx, &to_service, resp);
+}
+
 wf_status appview_register_push(void *ctx, const wf_xrpc_request *req,
                                 wf_xrpc_response *resp) {
-    return appview_signed(ctx, req, resp);
+    return appview_push(ctx, req, resp);
 }
 
 wf_status appview_unregister_push(void *ctx, const wf_xrpc_request *req,
                                   wf_xrpc_response *resp) {
-    return appview_signed(ctx, req, resp);
+    return appview_push(ctx, req, resp);
 }
 wf_status appview_get_actor_statistics(void *ctx, const wf_xrpc_request *req,
                                        wf_xrpc_response *resp) {

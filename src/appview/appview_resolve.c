@@ -41,7 +41,7 @@ static const char *service_id_alias(const char *id) {
 static bool proxy_service_id_known(const char *id) {
     static const char *known[] = {
         "bsky_chat",    "atproto_bsky_chat", "atproto_labeler",
-        "bsky_appview", "atproto_bsky_app",
+        "bsky_appview", "atproto_bsky_app",  "bsky_notif",
     };
     if (!id || !id[0]) return true;
     for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++)
@@ -112,6 +112,10 @@ static bool proxy_destination_allowed(const metalbear_server *server,
     if (server->appview_did && strcmp(did, server->appview_did) == 0)
         return proxy_service_id_known(svc_id);
     if (strcmp(did, "did:web:api.bsky.chat") == 0 && is_chat_service_id(svc_id))
+        return true;
+    /* Official apps register push with this one whatever AppView is set. */
+    if (strcmp(did, "did:web:api.bsky.app") == 0 && svc_id &&
+        strcmp(svc_id, "bsky_notif") == 0)
         return true;
     if (strcmp(did, "did:plc:ar7c4by46qjdydhdevvrndac") == 0 &&
         is_labeler_service_id(svc_id))

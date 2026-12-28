@@ -14,6 +14,7 @@ into the next version's. Releases made before it existed are described only by t
 ### Fixed
 
 - `getProfile` reads `actor`, as the lexicon says, so without an AppView it now answers for local accounts by DID or handle. With one, it always asks the AppView. The non-standard `did` parameter is gone. ([#404](https://github.com/ewanc26/metalbear/issues/404))
+- Push registration for a notification service other than the AppView now goes to that service, with a token it will accept. It has to be an allowed destination. ([#405](https://github.com/ewanc26/metalbear/issues/405))
 - Signed-in reads are now sent to the AppView as you, so threads, profiles and custom feeds can show your own view of them. If your AppView can't resolve your accounts' DIDs, those reads will now fail there. ([#398](https://github.com/ewanc26/metalbear/issues/398))
 - New posts are no longer slipped into other people's author feeds or your likes while the AppView catches up, and always carry an author. ([#398](https://github.com/ewanc26/metalbear/issues/398))
 - OAuth apps can now use `getServiceAuth`, and see the account's email only with permission to. `blob:` and `rpc:` permissions are checked against the file type and the `atproto-proxy` destination. ([#386](https://github.com/ewanc26/metalbear/issues/386))

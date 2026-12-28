@@ -236,6 +236,20 @@ static int query(const char *nsid, const char *params) {
     return status;
 }
 
+/* One push registration naming `service`: its status. */
+static int push(const char *nsid, const char *service) {
+    char body[256];
+    snprintf(body, sizeof(body),
+             "{\"serviceDid\":\"%s\",\"token\":\"t\",\"platform\":\"web\","
+             "\"appId\":\"a\"}",
+             service);
+    wf_response response = {0};
+    wf_xrpc_procedure(client, nsid, body, &response);
+    int status = (int)response.status;
+    wf_response_free(&response);
+    return status;
+}
+
 /* How many posts the feed answered with. */
 static int feed_length(const char *nsid, const char *params) {
     cJSON *out = ok(false, nsid, params);
@@ -303,6 +317,7 @@ int main(void) {
         .rate_limit = 10000,
         .appview_url = appview_url,
         .appview_did = APPVIEW_DID,
+        .proxy_destinations = "did:web:push.invalid",
     };
     metalbear_server *server = metalbear_server_start(&config);
     CHECK(server != NULL);
@@ -334,6 +349,23 @@ int main(void) {
         CHECK(query(reads[i], NULL) == 200);
         CHECK(strstr(last, reads[i]) != NULL);
         check_signed(APPVIEW_DID, reads[i]);
+    }
+
+    /* Push registration goes to the service it names: the AppView when that is
+     * the one, otherwise an allowed destination, never the AppView. */
+    static const char *const pushes[] = {
+        "app.bsky.notification.registerPush",
+        "app.bsky.notification.unregisterPush",
+    };
+    for (size_t i = 0; i < sizeof(pushes) / sizeof(pushes[0]); i++) {
+        CHECK(push(pushes[i], APPVIEW_DID) == 200);
+        CHECK(strstr(last, pushes[i]) != NULL);
+        check_signed(APPVIEW_DID, pushes[i]);
+        int sent = requests;
+        CHECK(push(pushes[i], "did:web:evil.example.com") == 403);
+        CHECK(push(pushes[i], "did:web:push.invalid") == 502);
+        CHECK(push(pushes[i], "did:web:push.invalid#bsky_appview") == 400);
+        CHECK(requests == sent);
     }
 
     /* getFeed is signed for the feed generator, naming getFeedSkeleton. The
