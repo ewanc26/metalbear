@@ -351,51 +351,52 @@ wf_status appview_get_profile(void *ctx, const wf_xrpc_request *req,
                               wf_xrpc_response *resp) {
     metalbear_server *server = ctx;
 
-    // Check for local profile parameter (did=...
-    if (req->params && cJSON_IsObject(req->params)) {
-        cJSON *did_param = cJSON_GetObjectItemCaseSensitive(req->params, "did");
-        if (cJSON_IsString(did_param) && did_param->valuestring[0]) {
-            const char *provided_did = did_param->valuestring;
-            metalbear_account_context *acct =
-                context_for_did(server, provided_did);
-            if (acct && metalbear_account_is_active(acct->account)) {
-                LOG_DEBUG("Handling local profile for did:%s", provided_did);
+    /* With an AppView, it answers for everyone: it has the counts and viewer
+     * state a local view lacks, and read-after-write adds the requester's own
+     * unindexed edit. Without one, a local account still has a basic view. */
+    const cJSON *actor =
+        req->params ? cJSON_GetObjectItemCaseSensitive(req->params, "actor")
+                    : NULL;
+    if ((!server->appview_url || !server->appview_url[0]) &&
+        cJSON_IsString(actor) && actor->valuestring[0]) {
+        metalbear_account_context *acct =
+            context_for_identifier(server, actor->valuestring);
+        if (acct && metalbear_account_is_active(acct->account)) {
+            LOG_DEBUG("Handling local profile for %s", acct->did);
 
-                cJSON *root = cJSON_CreateObject();
-                if (!root) {
-                    wf_xrpc_response_set_error(
-                        resp, 500, "InternalError",
-                        "Failed to create local profile");
-                    return WF_OK;
-                }
-
-                cJSON_AddStringToObject(root, "did", provided_did);
-                cJSON_AddStringToObject(
-                    root, "handle", acct->handle ? acct->handle : "unknown");
-                // Enrich from the account's app.bsky.actor.profile record
-                // (literal key "self" per profile.json). An account with no
-                // profile record still gets a valid bare {did, handle} view.
-                char *record_json = NULL, *record_cid = NULL;
-                if (acct->repo &&
-                    metalbear_repo_store_get_record(
-                        acct->repo, "app.bsky.actor.profile", "self",
-                        &record_json, &record_cid) == WF_OK &&
-                    record_json) {
-                    cJSON *record = cJSON_Parse(record_json);
-                    if (record) {
-                        append_profile_record_fields(root, record);
-                        cJSON_Delete(record);
-                    }
-                    free(record_json);
-                }
-                free(record_cid);
-
-                return set_json(resp, root);
+            cJSON *root = cJSON_CreateObject();
+            if (!root) {
+                wf_xrpc_response_set_error(resp, 500, "InternalError",
+                                           "Failed to create local profile");
+                return WF_OK;
             }
+
+            cJSON_AddStringToObject(root, "did", acct->did);
+            cJSON_AddStringToObject(root, "handle",
+                                    acct->handle ? acct->handle : "unknown");
+            // Enrich from the account's app.bsky.actor.profile record
+            // (literal key "self" per profile.json). An account with no
+            // profile record still gets a valid bare {did, handle} view.
+            char *record_json = NULL, *record_cid = NULL;
+            if (acct->repo &&
+                metalbear_repo_store_get_record(
+                    acct->repo, "app.bsky.actor.profile", "self", &record_json,
+                    &record_cid) == WF_OK &&
+                record_json) {
+                cJSON *record = cJSON_Parse(record_json);
+                if (record) {
+                    append_profile_record_fields(root, record);
+                    cJSON_Delete(record);
+                }
+                free(record_json);
+            }
+            free(record_cid);
+
+            return set_json(resp, root);
         }
     }
 
-    // Anyone else's profile comes from the AppView
+    /* Otherwise the AppView's, or its "not configured" error. */
     return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_profiles(void *ctx, const wf_xrpc_request *req,

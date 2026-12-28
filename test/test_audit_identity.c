@@ -154,7 +154,7 @@ static long write_profile(wf_xrpc_client *client, const char *repo,
  * returned in `*out_json` (caller frees). */
 static long get_local_profile(wf_xrpc_client *client, const char *did,
                               cJSON **out_json) {
-    wf_xrpc_param params[] = {{"did", did}};
+    wf_xrpc_param params[] = {{"actor", did}};
     wf_response response = {0};
     wf_xrpc_query_params(client, "app.bsky.actor.getProfile", params, 1,
                          &response);
@@ -265,6 +265,15 @@ int main(void) {
          */
         CHECK(!cJSON_GetObjectItemCaseSensitive(view, "displayName"));
         CHECK(!cJSON_GetObjectItemCaseSensitive(view, "avatar"));
+        cJSON_Delete(view);
+    }
+    view = NULL;
+
+    /* A handle names the account as well as its DID does. */
+    CHECK(get_local_profile(client, "bob.example.com", &view) == 200);
+    if (view) {
+        cJSON *did = cJSON_GetObjectItemCaseSensitive(view, "did");
+        CHECK(cJSON_IsString(did) && strcmp(did->valuestring, bob_did) == 0);
         cJSON_Delete(view);
     }
     view = NULL;
