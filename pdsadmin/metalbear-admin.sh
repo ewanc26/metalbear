@@ -117,7 +117,7 @@ if [[ "${COMMAND}" == "account" ]]; then
     echo
 
   elif [[ "${SUBCOMMAND}" == "delete" ]]; then
-    DID="${2:-}"
+    DID="${1:-}"
 
     if [[ "${DID}" == "" ]]; then
       echo "ERROR: missing DID parameter." >/dev/stderr
@@ -145,7 +145,7 @@ if [[ "${COMMAND}" == "account" ]]; then
     echo "${DID} deleted"
 
   elif [[ "${SUBCOMMAND}" == "takedown" ]]; then
-    DID="${2:-}"
+    DID="${1:-}"
     TAKEDOWN_REF="$(date +%s)"
 
     if [[ "${DID}" == "" ]]; then
@@ -182,7 +182,7 @@ EOF
     echo "${DID} taken down"
 
   elif [[ "${SUBCOMMAND}" == "untakedown" ]]; then
-    DID="${2:-}"
+    DID="${1:-}"
 
     if [[ "${DID}" == "" ]]; then
       echo "ERROR: missing DID parameter." >/dev/stderr
@@ -217,7 +217,7 @@ EOF
     echo "${DID} untaken down"
 
   elif [[ "${SUBCOMMAND}" == "reset-password" ]]; then
-    DID="${2:-}"
+    DID="${1:-}"
     PASSWORD="$(openssl rand -base64 30 | tr -d "=+/" | cut -c1-24)"
 
     if [[ "${DID}" == "" ]]; then
