@@ -3,8 +3,8 @@
 #define _DARWIN_C_SOURCE
 #endif
 /*
- * test_appview_reads.c — what read-after-write adds to the AppView's answers
- * for a signed-in read.
+ * test_appview_reads.c — what MetalBear sends the AppView for a signed-in
+ * read, and what read-after-write adds to the answer.
  */
 
 #include "metalbear/server.h"
@@ -25,6 +25,7 @@
 #include <unistd.h>
 
 #define APPVIEW_DID "did:web:appview.example.com"
+#define FEEDS_DID "did:web:feeds.example.com"
 #define OTHER_DID "did:plc:someoneelse"
 
 static int rmtree_remove_cb(const char *path, const struct stat *sb, int type,
@@ -59,18 +60,22 @@ static int write_all(int fd, const void *data, size_t length) {
     return 1;
 }
 
-/* The mock AppView, answering by path. `rev` and `author` are set before the
- * requests that read them. */
+/* The mock AppView. It keeps the last request it was sent and answers by path.
+ * `rev` and `author` are set before the requests that read them. */
 static int listen_fd;
+static char last[8192];
+static int requests;
+/* A feed generator DID long enough to outgrow any fixed header buffer. */
+static char long_did[400];
 static char rev[64];
 static char author[128];
 
-static void respond(int fd, const char *body) {
+static void respond(int fd, int status, const char *body) {
     char head[512];
     int n = snprintf(head, sizeof(head),
-                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                     "HTTP/1.1 %d X\r\nContent-Type: application/json\r\n"
                      "%s%s%sContent-Length: %zu\r\nConnection: close\r\n\r\n",
-                     rev[0] ? "atproto-repo-rev: " : "", rev,
+                     status, rev[0] ? "atproto-repo-rev: " : "", rev,
                      rev[0] ? "\r\n" : "", strlen(body));
     CHECK(write_all(fd, head, (size_t)n));
     CHECK(write_all(fd, body, strlen(body)));
@@ -91,7 +96,7 @@ static void *serve(void *arg) {
         int fd = accept(listen_fd, NULL, NULL);
         if (fd < 0) return NULL;
         size_t total = 0;
-        char request[8192] = "";
+        char request[sizeof(last)] = "";
         while (total < sizeof(request) - 1 && !strstr(request, "\r\n\r\n")) {
             ssize_t n = read(fd, request + total, sizeof(request) - total - 1);
             if (n < 0 && errno == EINTR) continue;
@@ -99,11 +104,25 @@ static void *serve(void *arg) {
             total += (size_t)n;
             request[total] = '\0';
         }
+        memcpy(last, request, sizeof(last));
+        requests++;
+
         char line[1024];
         snprintf(line, sizeof(line), "%.*s", (int)strcspn(request, "\r"),
                  request);
         char body[1024] = "{}";
-        if (strstr(line, "app.bsky.actor.getProfiles")) {
+        int status = 200;
+        if (strstr(line, "com.atproto.repo.getRecord")) {
+            if (strstr(line, "rkey=missing"))
+                status = 400;
+            else if (strstr(line, "rkey=busy"))
+                status = 429;
+            else if (strstr(line, "rkey=down"))
+                status = 503;
+            else
+                snprintf(body, sizeof(body), "{\"value\":{\"did\":\"%s\"}}",
+                         strstr(line, "rkey=long") ? long_did : FEEDS_DID);
+        } else if (strstr(line, "app.bsky.actor.getProfiles")) {
             snprintf(body, sizeof(body),
                      "{\"profiles\":[{\"did\":\"%s\",\"displayName\":"
                      "\"old\"},{\"did\":\"" OTHER_DID "\","
@@ -149,9 +168,47 @@ static void *serve(void *arg) {
         } else if (strstr(line, "app.bsky.feed.")) {
             feed_by(body, sizeof(body), author);
         }
-        respond(fd, body);
+        respond(fd, status, body);
         close(fd);
     }
+}
+
+/* The payload of the service-auth token on the last forwarded request, or NULL
+ * when it carried none. */
+static cJSON *forwarded_claims(void) {
+    const char *auth = strstr(last, "Authorization: Bearer ");
+    if (!auth) return NULL;
+    const char *p = strchr(auth + strlen("Authorization: Bearer "), '.');
+    if (!p) return NULL;
+    static const char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    char out[4096];
+    size_t n = 0;
+    unsigned bits = 0, have = 0;
+    for (p++; *p && *p != '.' && n < sizeof(out) - 1; p++) {
+        const char *at = strchr(alphabet, *p);
+        if (!at) return NULL;
+        bits = (bits << 6) | (unsigned)(at - alphabet);
+        have += 6;
+        if (have >= 8) out[n++] = (char)(bits >> (have -= 8));
+    }
+    out[n] = '\0';
+    return cJSON_Parse(out);
+}
+
+static bool claim(const cJSON *claims, const char *name, const char *value) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(claims, name);
+    return cJSON_IsString(item) && strcmp(item->valuestring, value) == 0;
+}
+
+/* The request was signed by the account for `aud` and `lxm`. */
+static void check_signed(const char *aud, const char *lxm) {
+    cJSON *claims = forwarded_claims();
+    CHECK(claims != NULL);
+    CHECK(claim(claims, "iss", author));
+    CHECK(claim(claims, "aud", aud));
+    CHECK(claim(claims, "lxm", lxm));
+    cJSON_Delete(claims);
 }
 
 static wf_xrpc_client *client;
@@ -168,6 +225,15 @@ static cJSON *ok(bool post, const char *nsid, const char *input) {
                                         response.body_len);
     wf_response_free(&response);
     return json;
+}
+
+/* One query: its status. */
+static int query(const char *nsid, const char *params) {
+    wf_response response = {0};
+    wf_xrpc_query(client, nsid, params, &response);
+    int status = (int)response.status;
+    wf_response_free(&response);
+    return status;
 }
 
 /* How many posts the feed answered with. */
@@ -203,6 +269,9 @@ static void copy_string(const cJSON *json, const char *name, char *out,
 int main(void) {
     char directory[] = "/tmp/metalbear-reads-test-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
+    memcpy(long_did, "did:web:", 8);
+    memset(long_did + 8, 'a', 300);
+    strcpy(long_did + 308, ".example.com");
 
     listen_fd = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in addr = {0};
@@ -252,6 +321,57 @@ int main(void) {
     copy_string(account, "accessJwt", token, sizeof(token));
     cJSON_Delete(account);
     wf_xrpc_client_set_auth(client, token);
+
+    /* Every read carries the reader's service auth. */
+    static const char *const reads[] = {
+        "app.bsky.feed.getPostThread",     "app.bsky.feed.getPosts",
+        "app.bsky.feed.getFeedSkeleton",   "app.bsky.feed.getAuthorFeed",
+        "app.bsky.actor.getProfile",       "app.bsky.actor.getProfiles",
+        "app.bsky.graph.getFollows",       "app.bsky.labeler.getServices",
+        "app.bsky.feed.getFeedGenerators",
+    };
+    for (size_t i = 0; i < sizeof(reads) / sizeof(reads[0]); i++) {
+        CHECK(query(reads[i], NULL) == 200);
+        CHECK(strstr(last, reads[i]) != NULL);
+        check_signed(APPVIEW_DID, reads[i]);
+    }
+
+    /* getFeed is signed for the feed generator, naming getFeedSkeleton. The
+     * record is read from the AppView without the caller's credentials. */
+    int before = requests;
+    CHECK(query("app.bsky.feed.getFeed",
+                "feed=at://did:plc:maker/app.bsky.feed.generator/news") == 200);
+    CHECK(requests == before + 2);
+    check_signed(FEEDS_DID, "app.bsky.feed.getFeedSkeleton");
+    before = requests;
+    CHECK(query("app.bsky.feed.getFeed",
+                "feed=at://did:plc:maker/app.bsky.feed.generator/missing") ==
+          400);
+    CHECK(requests == before + 1);
+    CHECK(strstr(last,
+                 "com.atproto.repo.getRecord?repo=did%3Aplc%3Amaker&"
+                 "collection=app.bsky.feed.generator&rkey=missing") != NULL);
+    CHECK(strstr(last, "Authorization:") == NULL);
+    before = requests;
+    CHECK(query("app.bsky.feed.getFeed",
+                "feed=at://did:plc:maker/app.bsky.feed.post/abc") == 400);
+    CHECK(requests == before);
+
+    CHECK(query("app.bsky.feed.getFeed",
+                "feed=at://did:plc:maker/app.bsky.feed.generator/busy") == 429);
+    CHECK(query("app.bsky.feed.getFeed",
+                "feed=at://did:plc:maker/app.bsky.feed.generator/down") == 502);
+    CHECK(query("app.bsky.feed.getFeed",
+                "feed=at://did:plc:maker/app.bsky.feed.generator/long") == 200);
+    check_signed(long_did, "app.bsky.feed.getFeedSkeleton");
+
+    /* A refused destination gets nothing from the AppView first. */
+    before = requests;
+    wf_xrpc_client_set_proxy(client, "did:web:evil.example.com#bsky_appview");
+    CHECK(query("app.bsky.feed.getFeed",
+                "feed=at://did:plc:maker/app.bsky.feed.generator/news") == 403);
+    CHECK(requests == before);
+    wf_xrpc_client_set_proxy(client, NULL);
 
     static const char post[] =
         "\"text\":\"hi\",\"createdAt\":\"2026-01-01T00:00:00Z\"";

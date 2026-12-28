@@ -750,8 +750,8 @@ bool oauth_permits_proxy(const metalbear_server *server,
     char *scope = NULL;
     if (!request_oauth_scope(req, &scope)) return true;
     /* The reference's computeProxyTo: the atproto-proxy header verbatim if
-     * present, else "<appview_did>#bsky_appview". getFeed's further check
-     * against the feed generator's audience is not made here. */
+     * present, else "<appview_did>#bsky_appview". getFeed asks twice, for
+     * itself and for getFeedSkeleton. */
     char appview[512];
     snprintf(appview, sizeof(appview), "%s#bsky_appview",
              server->appview_did ? server->appview_did : "");

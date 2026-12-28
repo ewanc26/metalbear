@@ -181,11 +181,8 @@ int main(void) {
 
         if (client) {
             /*
-             * app.bsky.* proxy routes require an authenticated session even
-             * for the "public" (no-service-auth-to-upstream) endpoints —
-             * the auth middleware runs before the handler either way, per
-             * appview_proxy's own comment ("Auth runs first, so handlers
-             * see req->authed_subject"). Create an account to get one.
+             * Registered app.bsky.* proxy routes require a session, so create
+             * an account to get one.
              */
             wf_response create_response = {0};
             CHECK(wf_xrpc_procedure(
@@ -208,10 +205,8 @@ int main(void) {
             wf_response_free(&create_response);
             CHECK(access_token != NULL);
 
-            /* A registered app.bsky.* NSID routes through appview_public ->
-             * proxy_appview. send_auth is false, so no service-auth JWT is
-             * minted for the upstream call, but the inbound request still
-             * needs a valid session. */
+            /* A registered app.bsky.* NSID goes through proxy_appview, which
+             * signs the upstream call for the session's account. */
             wf_response feed_response = {0};
             wf_xrpc_client_set_auth(client, access_token);
             CHECK(wf_xrpc_query(client, "app.bsky.feed.getFeedGenerators", NULL,
@@ -259,6 +254,7 @@ int main(void) {
      * freshly minted service-auth JWT, not the caller's own session token
      * verbatim (the AppView cannot verify a token signed with the PDS's own
      * session secret). */
+    CHECK(strstr(mock.captured[0], "Authorization: Bearer ") != NULL);
     CHECK(strstr(mock.captured[1], "Authorization:") == NULL);
     CHECK(strstr(mock.captured[2], "Authorization: Bearer ") != NULL);
 

@@ -178,9 +178,19 @@ bool appview_proxy_exchange(const wf_xrpc_request *req, const char *target,
         hdrs = curl_slist_append(hdrs, ct);
     }
     if (service_token) {
-        char auth[512];
-        snprintf(auth, sizeof(auth), "Authorization: Bearer %s", service_token);
+        /* Sized to the token: a long issuer or audience DID must not cut it. */
+        static const char scheme[] = "Authorization: Bearer ";
+        size_t size = sizeof(scheme) + strlen(service_token);
+        char *auth = malloc(size);
+        if (!auth) {
+            curl_slist_free_all(hdrs);
+            wf_xrpc_response_set_error(resp, 500, "InternalError",
+                                       "Out of memory");
+            return false;
+        }
+        snprintf(auth, size, "%s%s", scheme, service_token);
         hdrs = curl_slist_append(hdrs, auth);
+        free(auth);
     }
     if (req->client_ip && req->client_ip[0]) {
         char xff[128];
