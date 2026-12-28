@@ -89,7 +89,7 @@ static wf_status proxy_appview(metalbear_server *server,
         (!reply.headers.content_type ||
          strstr(reply.headers.content_type, "application/json") != NULL)) {
         munged = read_after_write_munge(
-            server, requester_did, req->nsid ? req->nsid : "",
+            server, requester_did, req->nsid ? req->nsid : "", req->params,
             reply.headers.repo_rev, reply.body.data, reply.body.len, resp);
     }
     appview_proxy_reply_send(resp, &reply, munged);

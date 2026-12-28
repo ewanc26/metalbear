@@ -127,8 +127,25 @@ static void *serve(void *arg) {
                      "\"handle\":\"a.example.com\"},"
                      "\"indexedAt\":\"2000-01-01T00:00:00Z\"}}]}",
                      author);
+        } else if (strstr(line, "limit=1")) {
+            snprintf(body, sizeof(body), "{\"feed\":[]}");
+        } else if (strstr(line, "includePins=true")) {
+            snprintf(body, sizeof(body),
+                     "{\"feed\":[{\"post\":{\"uri\":\"at://x/y/pin\","
+                     "\"author\":{\"did\":\"%s\",\"handle\":"
+                     "\"a.example.com\"},\"indexedAt\":"
+                     "\"2000-01-01T00:00:00Z\"},\"reason\":{\"$type\":"
+                     "\"app.bsky.feed.defs#reasonPin\"}}]}",
+                     author);
         } else if (strstr(line, "getTimeline?limit=2")) {
-            feed_by(body, sizeof(body), OTHER_DID);
+            /* Someone else's post, whose record imitates an author view. */
+            snprintf(body, sizeof(body),
+                     "{\"feed\":[{\"post\":{\"uri\":\"at://x/y/z\","
+                     "\"record\":{\"did\":\"%s\",\"handle\":"
+                     "\"forged.example.com\"},\"author\":{\"did\":"
+                     "\"" OTHER_DID "\",\"handle\":\"o.example.com\"},"
+                     "\"indexedAt\":\"2000-01-01T00:00:00Z\"}}]}",
+                     author);
         } else if (strstr(line, "app.bsky.feed.")) {
             feed_by(body, sizeof(body), author);
         }
@@ -256,10 +273,29 @@ int main(void) {
      * first post is missing from the mock's feeds too, but the rev says the
      * AppView has seen it, so only one is added. */
     CHECK(feed_length("app.bsky.feed.getTimeline", NULL) == 2);
-    CHECK(feed_length("app.bsky.feed.getAuthorFeed", "actor=me") == 2);
+    char mine[192];
+    snprintf(mine, sizeof(mine), "actor=%s", author);
+    CHECK(feed_length("app.bsky.feed.getAuthorFeed", mine) == 2);
+    CHECK(feed_length("app.bsky.feed.getAuthorFeed",
+                      "actor=Alice.Example.Com") == 2);
     /* Not someone else's author feed, nor the reader's likes. */
     CHECK(feed_length("app.bsky.feed.getAuthorFeed", "actor=other") == 2);
-    CHECK(feed_length("app.bsky.feed.getActorLikes", "actor=me") == 1);
+    CHECK(feed_length("app.bsky.feed.getActorLikes", mine) == 1);
+    /* An empty first page is filled; a later page is left alone. */
+    snprintf(params, sizeof(params), "limit=1&actor=%s", author);
+    CHECK(feed_length("app.bsky.feed.getAuthorFeed", params) == 1);
+    CHECK(feed_length("app.bsky.feed.getTimeline", "cursor=x") == 1);
+
+    /* A pinned post stays on top. */
+    snprintf(params, sizeof(params), "includePins=true&actor=%s", author);
+    cJSON *pinned = ok(false, "app.bsky.feed.getAuthorFeed", params);
+    const cJSON *items = cJSON_GetObjectItemCaseSensitive(pinned, "feed");
+    CHECK(cJSON_GetArraySize(items) == 2);
+    CHECK(strcmp(string_at(cJSON_GetObjectItemCaseSensitive(
+                               cJSON_GetArrayItem(items, 0), "post"),
+                           "uri"),
+                 "at://x/y/pin") == 0);
+    cJSON_Delete(pinned);
 
     /* A page with none of the reader's posts still gets a whole author. */
     cJSON *out = ok(false, "app.bsky.feed.getTimeline", "limit=2");

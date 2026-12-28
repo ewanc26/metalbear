@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /*
  * An AppView reports how far it has indexed a repo with the `atproto-repo-rev`
@@ -49,32 +50,39 @@ static cJSON *local_post_view(const char *uri, const char *cid,
     return post;
 }
 
+static const char *string_member(const cJSON *object, const char *name) {
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
+    return cJSON_IsString(item) ? item->valuestring : "";
+}
+
 /* The author view to attach to local posts: reuse one the upstream already
- * returned for this DID so avatars and labels stay consistent, rather than
- * fabricating a half-populated one. */
-static const cJSON *find_author_view(const cJSON *root, const char *did) {
-    if (!cJSON_IsObject(root) && !cJSON_IsArray(root)) return NULL;
-    const cJSON *self_did = cJSON_GetObjectItemCaseSensitive(root, "did");
-    const cJSON *handle = cJSON_GetObjectItemCaseSensitive(root, "handle");
-    if (cJSON_IsString(self_did) && cJSON_IsString(handle) &&
-        strcmp(self_did->valuestring, did) == 0)
-        return root;
-    const cJSON *child = NULL;
-    cJSON_ArrayForEach(child, root) {
-        const cJSON *found = find_author_view(child, did);
-        if (found) return found;
+ * returned for this DID so avatars and labels stay consistent. Only the places
+ * that hold the AppView's own views are searched, never record content. */
+static const cJSON *find_author_view(const cJSON *feed, const char *did) {
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, feed) {
+        const cJSON *post = cJSON_GetObjectItemCaseSensitive(item, "post");
+        const cJSON *reason = cJSON_GetObjectItemCaseSensitive(item, "reason");
+        const cJSON *views[] = {
+            cJSON_GetObjectItemCaseSensitive(post, "author"),
+            cJSON_GetObjectItemCaseSensitive(reason, "by"),
+        };
+        for (size_t i = 0; i < sizeof(views) / sizeof(views[0]); i++)
+            if (strcmp(string_member(views[i], "did"), did) == 0 &&
+                string_member(views[i], "handle")[0])
+                return views[i];
     }
     return NULL;
 }
 
 /* The author view when the upstream page holds none of the requester's posts:
  * the required did and handle, and the display name their repo records. */
-static cJSON *local_author_view(const metalbear_account_context *acct) {
+static cJSON *local_author_view(const metalbear_account_context *acct,
+                                const char *handle) {
     cJSON *view = cJSON_CreateObject();
     if (!view) return NULL;
     cJSON_AddStringToObject(view, "did", acct->did);
-    cJSON_AddStringToObject(view, "handle",
-                            acct->handle ? acct->handle : "handle.invalid");
+    cJSON_AddStringToObject(view, "handle", handle);
     char *json = NULL, *cid = NULL;
     if (metalbear_repo_store_get_record(acct->repo, "app.bsky.actor.profile",
                                         "self", &json, &cid) == WF_OK &&
@@ -147,10 +155,15 @@ static void insert_local_posts(cJSON *feed, const cJSON *local_records,
         }
         cJSON_AddItemToObject(wrapper, "post", post);
 
-        /* Keep the feed ordered newest-first. */
+        /* Keep the feed ordered newest-first, below any pinned post. */
         int idx = -1;
         for (int i = 0; i < cJSON_GetArraySize(feed); i++) {
             const cJSON *fi = cJSON_GetArrayItem(feed, i);
+            if (strcmp(string_member(
+                           cJSON_GetObjectItemCaseSensitive(fi, "reason"),
+                           "$type"),
+                       "app.bsky.feed.defs#reasonPin") == 0)
+                continue;
             const cJSON *p = cJSON_GetObjectItemCaseSensitive(fi, "post");
             const cJSON *pa = cJSON_GetObjectItemCaseSensitive(p, "indexedAt");
             if (cJSON_IsString(pa) &&
@@ -164,26 +177,6 @@ static void insert_local_posts(cJSON *feed, const cJSON *local_records,
         else
             cJSON_AddItemToArray(feed, wrapper);
     }
-}
-
-/* Whether an author feed is `did`'s own, judged from its first item as the
- * reference does: their post, or their repost. */
-static bool is_authors_feed(const cJSON *feed, const char *did) {
-    const cJSON *first = cJSON_GetArrayItem(feed, 0);
-    const cJSON *reason = cJSON_GetObjectItemCaseSensitive(first, "reason");
-    const cJSON *actor;
-    if (reason) {
-        const cJSON *type = cJSON_GetObjectItemCaseSensitive(reason, "$type");
-        if (!cJSON_IsString(type) ||
-            strcmp(type->valuestring, "app.bsky.feed.defs#reasonRepost") != 0)
-            return false;
-        actor = cJSON_GetObjectItemCaseSensitive(reason, "by");
-    } else {
-        const cJSON *post = cJSON_GetObjectItemCaseSensitive(first, "post");
-        actor = cJSON_GetObjectItemCaseSensitive(post, "author");
-    }
-    const cJSON *id = cJSON_GetObjectItemCaseSensitive(actor, "did");
-    return cJSON_IsString(id) && strcmp(id->valuestring, did) == 0;
 }
 
 /* Overlay a locally-written profile record onto a profile view. */
@@ -235,8 +228,9 @@ void append_profile_record_fields(cJSON *view, const cJSON *record) {
  */
 char *read_after_write_munge(metalbear_server *server,
                              const char *requester_did, const char *nsid,
-                             const char *repo_rev, const char *body,
-                             size_t body_len, wf_xrpc_response *resp) {
+                             const cJSON *params, const char *repo_rev,
+                             const char *body, size_t body_len,
+                             wf_xrpc_response *resp) {
     static const char *const feed_methods[] = {
         "app.bsky.feed.getTimeline",
         "app.bsky.feed.getAuthorFeed",
@@ -250,6 +244,27 @@ char *read_after_write_munge(metalbear_server *server,
 
     metalbear_account_context *acct = context_for_did(server, requester_did);
     if (!acct || !acct->repo) return NULL;
+
+    /* A later page holds older items only; the new ones were on the first. */
+    if (is_feed && string_member(params, "cursor")[0]) return NULL;
+
+    /* A copy from the registry: the handle cached on the account context can
+     * be replaced by another request while this one reads it. */
+    char handle[256] = "handle.invalid";
+    metalbear_account_entry *entry = NULL;
+    if (metalbear_account_registry_find_by_did(server->registry, requester_did,
+                                               &entry) == WF_OK &&
+        entry && entry->handle)
+        snprintf(handle, sizeof(handle), "%s", entry->handle);
+    metalbear_account_entry_free(entry);
+
+    /* Another account's feed is not patched. The request says whose it is, so
+     * an empty page or a pinned post on top makes no difference. */
+    if (strcmp(nsid, "app.bsky.feed.getAuthorFeed") == 0) {
+        const char *actor = string_member(params, "actor");
+        if (strcmp(actor, requester_did) != 0 && strcasecmp(actor, handle) != 0)
+            return NULL;
+    }
 
     char *local_json = NULL;
     if (metalbear_repo_store_records_since_rev(acct->repo, repo_rev, 10,
@@ -274,12 +289,10 @@ char *read_after_write_munge(metalbear_server *server,
     bool changed = false;
     if (is_feed) {
         cJSON *feed = cJSON_GetObjectItemCaseSensitive(root, "feed");
-        if (cJSON_IsArray(feed) &&
-            (strcmp(nsid, "app.bsky.feed.getAuthorFeed") != 0 ||
-             is_authors_feed(feed, requester_did))) {
-            const cJSON *author = find_author_view(root, requester_did);
+        if (cJSON_IsArray(feed)) {
+            const cJSON *author = find_author_view(feed, requester_did);
             int before = cJSON_GetArraySize(feed);
-            cJSON *fallback = author ? NULL : local_author_view(acct);
+            cJSON *fallback = author ? NULL : local_author_view(acct, handle);
             insert_local_posts(feed, records, author ? author : fallback);
             cJSON_Delete(fallback);
             changed = cJSON_GetArraySize(feed) != before;
