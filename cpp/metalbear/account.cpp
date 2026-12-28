@@ -752,21 +752,25 @@ wf_status metalbear_account_store_prefs_get(metalbear_account_store *store,
     *out_json = nullptr;
     pthread_mutex_lock(&store->mutex);
     sqlite3_stmt *stmt = nullptr;
+    wf_status status = WF_ERR_INTERNAL;
     if (sqlite3_prepare_v2(store->db.get(),
                            "SELECT data FROM preferences WHERE id=0;", -1,
-                           &stmt, nullptr) != SQLITE_OK ||
-        sqlite3_step(stmt) != SQLITE_ROW) {
-        *out_json = strdup("{\"preferences\":[]}");
-        sqlite3_finalize(stmt);
-        pthread_mutex_unlock(&store->mutex);
-        return *out_json ? WF_OK : WF_ERR_ALLOC;
+                           &stmt, nullptr) == SQLITE_OK) {
+        /* Only a missing row means no preferences: a caller that merges into
+         * the stored list must not take a failed read for an empty one. */
+        int step = sqlite3_step(stmt);
+        if (step == SQLITE_ROW || step == SQLITE_DONE) {
+            const char *data = step == SQLITE_ROW
+                                   ? reinterpret_cast<const char *>(
+                                         sqlite3_column_text(stmt, 0))
+                                   : nullptr;
+            *out_json = strdup(data ? data : "{\"preferences\":[]}");
+            status = *out_json ? WF_OK : WF_ERR_ALLOC;
+        }
     }
-    const char *data =
-        reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
-    *out_json = data ? strdup(data) : strdup("{\"preferences\":[]}");
     sqlite3_finalize(stmt);
     pthread_mutex_unlock(&store->mutex);
-    return *out_json ? WF_OK : WF_ERR_ALLOC;
+    return status;
 }
 
 wf_status metalbear_account_store_prefs_put(metalbear_account_store *store,
