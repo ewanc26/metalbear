@@ -18,7 +18,8 @@
  * but not there yet, so a user who has just posted would not see their own
  * post. The reference PDS patches the proxied response with those local
  * records before returning it (packages/pds/src/read-after-write); this is the
- * same idea against the same set of endpoints.
+ * same idea for the timeline, the requester's own author feed and their
+ * profile. The reference also patches getPostThread.
  *
  * Everything here degrades to "return the upstream response unchanged": if the
  * body is not the shape we expect, or the rev looks like it belongs to another
@@ -66,10 +67,34 @@ static const cJSON *find_author_view(const cJSON *root, const char *did) {
     return NULL;
 }
 
+/* The author view when the upstream page holds none of the requester's posts:
+ * the required did and handle, and the display name their repo records. */
+static cJSON *local_author_view(const metalbear_account_context *acct) {
+    cJSON *view = cJSON_CreateObject();
+    if (!view) return NULL;
+    cJSON_AddStringToObject(view, "did", acct->did);
+    cJSON_AddStringToObject(view, "handle",
+                            acct->handle ? acct->handle : "handle.invalid");
+    char *json = NULL, *cid = NULL;
+    if (metalbear_repo_store_get_record(acct->repo, "app.bsky.actor.profile",
+                                        "self", &json, &cid) == WF_OK &&
+        json) {
+        cJSON *record = cJSON_Parse(json);
+        const cJSON *name =
+            cJSON_GetObjectItemCaseSensitive(record, "displayName");
+        if (cJSON_IsString(name))
+            cJSON_AddStringToObject(view, "displayName", name->valuestring);
+        cJSON_Delete(record);
+    }
+    free(json);
+    free(cid);
+    return view;
+}
+
 /* Insert local posts into a feed array, newest first, mirroring
  * LocalViewer.formatAndInsertPostsInFeed. */
 static void insert_local_posts(cJSON *feed, const cJSON *local_records,
-                               const char *did, const cJSON *author) {
+                               const cJSON *author) {
     if (!cJSON_IsArray(feed)) return;
 
     /* The upstream page ends at some timestamp; anything older than that
@@ -138,8 +163,27 @@ static void insert_local_posts(cJSON *feed, const cJSON *local_records,
             cJSON_InsertItemInArray(feed, idx, wrapper);
         else
             cJSON_AddItemToArray(feed, wrapper);
-        (void)did;
     }
+}
+
+/* Whether an author feed is `did`'s own, judged from its first item as the
+ * reference does: their post, or their repost. */
+static bool is_authors_feed(const cJSON *feed, const char *did) {
+    const cJSON *first = cJSON_GetArrayItem(feed, 0);
+    const cJSON *reason = cJSON_GetObjectItemCaseSensitive(first, "reason");
+    const cJSON *actor;
+    if (reason) {
+        const cJSON *type = cJSON_GetObjectItemCaseSensitive(reason, "$type");
+        if (!cJSON_IsString(type) ||
+            strcmp(type->valuestring, "app.bsky.feed.defs#reasonRepost") != 0)
+            return false;
+        actor = cJSON_GetObjectItemCaseSensitive(reason, "by");
+    } else {
+        const cJSON *post = cJSON_GetObjectItemCaseSensitive(first, "post");
+        actor = cJSON_GetObjectItemCaseSensitive(post, "author");
+    }
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(actor, "did");
+    return cJSON_IsString(id) && strcmp(id->valuestring, did) == 0;
 }
 
 /* Overlay a locally-written profile record onto a profile view. */
@@ -196,7 +240,6 @@ char *read_after_write_munge(metalbear_server *server,
     static const char *const feed_methods[] = {
         "app.bsky.feed.getTimeline",
         "app.bsky.feed.getAuthorFeed",
-        "app.bsky.feed.getActorLikes",
     };
     bool is_feed = false;
     for (size_t i = 0; i < sizeof(feed_methods) / sizeof(feed_methods[0]); i++)
@@ -231,10 +274,14 @@ char *read_after_write_munge(metalbear_server *server,
     bool changed = false;
     if (is_feed) {
         cJSON *feed = cJSON_GetObjectItemCaseSensitive(root, "feed");
-        if (cJSON_IsArray(feed)) {
+        if (cJSON_IsArray(feed) &&
+            (strcmp(nsid, "app.bsky.feed.getAuthorFeed") != 0 ||
+             is_authors_feed(feed, requester_did))) {
             const cJSON *author = find_author_view(root, requester_did);
             int before = cJSON_GetArraySize(feed);
-            insert_local_posts(feed, records, requester_did, author);
+            cJSON *fallback = author ? NULL : local_author_view(acct);
+            insert_local_posts(feed, records, author ? author : fallback);
+            cJSON_Delete(fallback);
             changed = cJSON_GetArraySize(feed) != before;
         }
     } else {
