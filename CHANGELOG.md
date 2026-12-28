@@ -21,6 +21,7 @@ into the next version's. Releases made before it existed are described only by t
 - `metalbear-admin account list` shows every account, not just the first 100 with a repository, and works on macOS. ([#392](https://github.com/ewanc26/metalbear/issues/392))
 - `metalbear-admin` strips control characters from account details and refusals before printing them, keeps each value in its own column, and refuses to delete, take down or reset a DID it does not host. On Linux, redirecting its errors to a file no longer keeps only the last line. ([#392](https://github.com/ewanc26/metalbear/issues/392))
 - Saving preferences with an app password no longer erases the birth date it can't see. ([#402](https://github.com/ewanc26/metalbear/issues/402))
+- `com.atproto.admin.searchAccounts` honours `limit`. ([#403](https://github.com/ewanc26/metalbear/issues/403))
 
 ## [0.69.0] - 2026-12-26
 

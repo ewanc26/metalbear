@@ -698,8 +698,6 @@ wf_status admin_search_accounts(void *ctx, const wf_xrpc_request *request,
         params ? cJSON_GetObjectItemCaseSensitive(params, "email") : NULL;
     cJSON *cursor_item =
         params ? cJSON_GetObjectItemCaseSensitive(params, "cursor") : NULL;
-    cJSON *limit_item =
-        params ? cJSON_GetObjectItemCaseSensitive(params, "limit") : NULL;
 
     const char *term = cJSON_IsString(term_item) && term_item->valuestring[0]
                            ? term_item->valuestring
@@ -713,11 +711,7 @@ wf_status admin_search_accounts(void *ctx, const wf_xrpc_request *request,
             : NULL;
 
     /* Default 50, clamped to the lexicon's 1..100 range. */
-    size_t limit = 50;
-    if (cJSON_IsNumber(limit_item) && limit_item->valuedouble >= 1) {
-        double requested = limit_item->valuedouble;
-        limit = (size_t)(requested > 100 ? 100 : requested);
-    }
+    size_t limit = (size_t)query_param_int(params, "limit", 50, 1, 100);
 
     if (cursor) {
         metalbear_account_entry *at_cursor = NULL;
