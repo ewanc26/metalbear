@@ -64,7 +64,8 @@ if [[ "${COMMAND}" == "account" ]]; then
         ${CURSOR:+--data-urlencode "cursor=${CURSOR}"} \
         "https://${METALBEAR_HOSTNAME}/xrpc/com.atproto.admin.searchAccounts")"
       PAGE_ROWS="$(jq --raw-output \
-        '.accounts[] | [.handle, .email // "", .did] | @tsv' <<<"${PAGE}")"
+        '.accounts[] | [.handle, .email // "", .did]
+         | map(gsub("\\p{Cc}"; "")) | @tsv' <<<"${PAGE}")"
       ROWS+="${PAGE_ROWS:+$'\n'${PAGE_ROWS}}"
       NEXT="$(jq --raw-output '.cursor // ""' <<<"${PAGE}")"
       [[ -n "${NEXT}" && "${NEXT}" != "${CURSOR}" ]] || break
@@ -103,7 +104,7 @@ if [[ "${COMMAND}" == "account" ]]; then
 
     DID="$(echo "${RESULT}" | jq --raw-output '.did')"
     if [[ "${DID}" != did:* ]]; then
-      ERR="$(echo "${RESULT}" | jq --raw-output '.message')"
+      ERR="$(echo "${RESULT}" | jq --raw-output '.message | tostring | gsub("\\p{Cc}"; "")')"
       echo "ERROR: ${ERR}" >/dev/stderr
       echo "Usage: $0 account create <EMAIL> <HANDLE>" >/dev/stderr
       exit 1
