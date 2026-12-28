@@ -194,6 +194,24 @@ int main(void) {
         cJSON_Delete(root);
     }
 
+    /* Over HTTP a query parameter arrives as a string. */
+    {
+        wf_xrpc_request req;
+        memset(&req, 0, sizeof(req));
+        req.params = cJSON_CreateObject();
+        WF_CHECK(req.params != NULL);
+        cJSON_AddStringToObject(req.params, "limit", "1");
+        wf_xrpc_response resp = WF_XRPC_RESPONSE_INIT;
+        WF_CHECK(admin_search_accounts(&server, &req, &resp) == WF_OK);
+        cJSON *root = cJSON_ParseWithLength(resp.body, resp.body_len);
+        WF_CHECK(root != NULL);
+        WF_CHECK(account_count(root) == 1);
+        cJSON_Delete(root);
+        cJSON_Delete(req.params);
+        free(resp.body);
+        free(resp.content_type);
+    }
+
     /* No filter lists accounts; limit=1 uses a DID keyset cursor. */
     {
         cJSON *first = search(NULL, NULL, NULL, 1, NULL);
