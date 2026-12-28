@@ -53,22 +53,25 @@ if [[ "${COMMAND}" == "account" ]]; then
       echo "ERROR: METALBEAR_HOSTNAME is not set" >/dev/stderr
       exit 1
     fi
-    DIDS="$(curl_cmd_get \
-      "https://${METALBEAR_HOSTNAME}/xrpc/com.atproto.sync.listRepos?limit=100" \
-      | jq --raw-output '.repos[].did')"
-    OUTPUT='[{"handle":"Handle","email":"Email","did":"DID"}'
-    for did in ${DIDS}; do
-      ITEM="$(curl_cmd_get \
+    # searchAccounts holds every account, at most 100 to a page. listRepos
+    # leaves out accounts that have no repository yet.
+    ROWS="$(printf 'Handle\tEmail\tDID')"
+    CURSOR=""
+    while :; do
+      PAGE="$(curl_cmd_get \
         --user "admin:${METALBEAR_ADMIN_PASSWORD}" \
-        "https://${METALBEAR_HOSTNAME}/xrpc/com.atproto.admin.getAccountInfo?did=${did}" \
-        | jq --arg did "${did}" \
-              '{ handle: .handle, email: (.email // ""), did: $did }')"
-      OUTPUT="${OUTPUT},${ITEM}"
+        --get --data-urlencode "limit=100" \
+        ${CURSOR:+--data-urlencode "cursor=${CURSOR}"} \
+        "https://${METALBEAR_HOSTNAME}/xrpc/com.atproto.admin.searchAccounts")"
+      PAGE_ROWS="$(jq --raw-output \
+        '.accounts[] | [.handle, .email // "", .did] | @tsv' <<<"${PAGE}")"
+      ROWS+="${PAGE_ROWS:+$'\n'${PAGE_ROWS}}"
+      NEXT="$(jq --raw-output '.cursor // ""' <<<"${PAGE}")"
+      [[ -n "${NEXT}" && "${NEXT}" != "${CURSOR}" ]] || break
+      CURSOR="${NEXT}"
     done
-    OUTPUT="${OUTPUT}]"
-    echo "${OUTPUT}" \
-      | jq --raw-output '.[] | [.handle, .email, .did] | @tsv' \
-      | column --table
+    # -t rather than --table: the BSD column on macOS has no long options.
+    column -t <<<"${ROWS}"
 
   # ---- account create ----
   elif [[ "${SUBCOMMAND}" == "create" ]]; then

@@ -17,6 +17,10 @@ mkdir "$T/bin"
 cat >"$T/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/calls"
+case "$*" in
+  *cursor=did:plc:one*searchAccounts) cat "$STUB_DIR/page2" ;;
+  *searchAccounts) cat "$STUB_DIR/page1" ;;
+esac
 STUB
 chmod +x "$T/bin/curl"
 
@@ -60,5 +64,18 @@ for command in delete takedown untakedown reset-password; do
   quiet || die "account $command with a handle sent a request"
 done
 ok "a missing or non-DID argument is refused"
+
+printf '%s' '{"accounts":[{"did":"did:plc:one","handle":"one.test","email":"one@example.com"}],"cursor":"did:plc:one"}' >"$T/page1"
+printf '%s' '{"accounts":[{"did":"did:plc:two","handle":"two.test"}]}' >"$T/page2"
+run account list || die "account list failed"
+grep -q 'one.test.*one@example.com.*did:plc:one' "$T/out" &&
+  grep -q 'two.test.*did:plc:two' "$T/out" || die "a page is missing"
+ok "account list follows the cursor"
+
+# A server that keeps handing back the same cursor must not loop for ever.
+printf '%s' '{"accounts":[],"cursor":"did:plc:one"}' >"$T/page2"
+run account list || die "account list failed on a repeated cursor"
+[[ "$(wc -l <"$T/calls")" -eq 2 ]] || die "a repeated cursor was followed"
+ok "account list stops on a repeated cursor"
 
 echo "PASS: $pass checks"
