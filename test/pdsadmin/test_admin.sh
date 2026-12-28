@@ -20,6 +20,8 @@ printf '%s\n' "$*" >>"$STUB_DIR/calls"
 case "$*" in
   *cursor=did:plc:one*searchAccounts) cat "$STUB_DIR/page2" ;;
   *searchAccounts) cat "$STUB_DIR/page1" ;;
+  *createInviteCode) echo '{"code":"invite"}' ;;
+  *createAccount) cat "$STUB_DIR/refusal" ;;
 esac
 STUB
 chmod +x "$T/bin/curl"
@@ -70,6 +72,7 @@ printf '%s' '{"accounts":[{"did":"did:plc:two","handle":"two.test"}]}' >"$T/page
 run account list || die "account list failed"
 grep -q 'one.test.*one@example.com.*did:plc:one' "$T/out" &&
   grep -q 'two.test.*did:plc:two' "$T/out" || die "a page is missing"
+[[ "$(wc -l <"$T/out")" -eq 3 ]] || die "expected a header and two rows"
 ok "account list follows the cursor"
 
 # A server that keeps handing back the same cursor must not loop for ever.
@@ -77,5 +80,16 @@ printf '%s' '{"accounts":[],"cursor":"did:plc:one"}' >"$T/page2"
 run account list || die "account list failed on a repeated cursor"
 [[ "$(wc -l <"$T/calls")" -eq 2 ]] || die "a repeated cursor was followed"
 ok "account list stops on a repeated cursor"
+
+printf '%s' '{"accounts":[{"did":"did:plc:one","handle":"one.test","email":"a\u001b]0;x\u0007\u009b2J\u007f@example.com"}]}' >"$T/page1"
+run account list || die "account list failed"
+[[ -z "$(LC_ALL=C tr -d '\n -~' <"$T/out")" ]] || die "account list printed control bytes"
+grep -q 'a]0;x2J@example.com' "$T/out" || die "account list lost printable text"
+ok "account list strips control characters"
+
+printf '%s' '{"error":"InvalidRequest","message":"no\u001b[2J thanks"}' >"$T/refusal"
+! run account create a@example.com a.pds.invalid || die "a refused create succeeded"
+grep -q 'ERROR: no\[2J thanks' "$T/out" || die "create printed the message unfiltered"
+ok "account create strips control characters from the refusal"
 
 echo "PASS: $pass checks"
