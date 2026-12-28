@@ -439,6 +439,20 @@ int main(void) {
     CHECK(get(token, "app.bsky.feed.getTimeline", NULL) == 403);
     free(token);
 
+    /* getFeed needs both itself and getFeedSkeleton. */
+    static const char feed[] =
+        "feed=at://did:plc:maker/app.bsky.feed.generator/news";
+    token = grant("atproto rpc:app.bsky.feed.getFeed?aud=" APPVIEW_DID
+                  "%23bsky_appview");
+    CHECK(get(token, "app.bsky.feed.getFeed", feed) == 403);
+    free(token);
+    token = grant("atproto rpc?lxm=app.bsky.feed.getFeed"
+                  "&lxm=app.bsky.feed.getFeedSkeleton&aud=" APPVIEW_DID
+                  "%23bsky_appview");
+    int fed = get(token, "app.bsky.feed.getFeed", feed);
+    CHECK(fed != 401 && fed != 403);
+    free(token);
+
     /* Video is stored as a blob, so it needs that permission too. */
     token = grant("atproto rpc:app.bsky.video.uploadVideo?aud=" APPVIEW_DID
                   "%23bsky_appview");

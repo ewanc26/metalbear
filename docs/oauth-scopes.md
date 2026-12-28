@@ -54,4 +54,3 @@ Until then, nothing about existing sessions changes at stages 1 and 2.
 - Permission sets (`include:`) aren't resolved.
 - A request for a method MetalBear forwards without handling it itself is
   forwarded without the account's authorisation when the client uses OAuth.
-- `getFeed` isn't checked against the feed generator's own audience.

@@ -13,6 +13,7 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Fixed
 
+- Signed-in reads are now sent to the AppView as you, so threads, profiles and custom feeds can show your own view of them. If your AppView can't resolve your accounts' DIDs, those reads will now fail there. ([#398](https://github.com/ewanc26/metalbear/issues/398))
 - New posts are no longer slipped into other people's author feeds or your likes while the AppView catches up, and always carry an author. ([#398](https://github.com/ewanc26/metalbear/issues/398))
 - OAuth apps can now use `getServiceAuth`, and see the account's email only with permission to. `blob:` and `rpc:` permissions are checked against the file type and the `atproto-proxy` destination. ([#386](https://github.com/ewanc26/metalbear/issues/386))
 

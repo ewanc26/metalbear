@@ -7,10 +7,15 @@ through its DID document, mints a short-lived service-auth token scoped to that
 destination, forwards the call and returns the response.
 
 MetalBear does this for the AppView (`app.bsky.*`), chat (`chat.bsky.convo.*`)
-and labeler/Ozone (`tools.ozone.*`) routes. `chat.bsky.convo.listConvos` is a
-registered query, so it goes through the normal auth callback and per-route
-rate limiting; other NSIDs are handled by the generic proxy fallback, which
-verifies any offered Bearer token itself before minting service-auth.
+and labeler/Ozone (`tools.ozone.*`) routes. Registered methods go through the
+normal auth callback and per-route rate limiting; other NSIDs are handled by the
+generic proxy fallback, which verifies any offered Bearer token itself before
+minting service-auth.
+
+Every registered read is signed as the signed-in account, so the AppView can
+answer with their viewer state. For `getFeed`, MetalBear first reads the feed
+generator's record from the AppView and signs for that service, naming
+`getFeedSkeleton`, as the reference PDS does.
 
 ## Destination allowlist
 

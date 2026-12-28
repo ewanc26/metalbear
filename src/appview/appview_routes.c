@@ -11,6 +11,7 @@
 
 #include "wolfram/server.h"
 
+#include <curl/curl.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,9 +38,13 @@ static bool appview_prepare_target(metalbear_server *server,
 static void mint_service_auth(metalbear_account_context *acct,
                               const char *audience, const char *nsid,
                               char **token) {
-    if (acct && acct->repo)
-        metalbear_repo_store_create_service_auth(
-            acct->repo, audience, (int64_t)time(NULL) + 300, nsid, token);
+    if (acct && acct->repo &&
+        metalbear_repo_store_create_service_auth(acct->repo, audience,
+                                                 (int64_t)time(NULL) + 300,
+                                                 nsid, token) != WF_OK)
+        LOG_WARN("appview: could not sign for nsid=%s did=%s; forwarding "
+                 "without service auth",
+                 nsid ? nsid : "-", acct->did);
 }
 
 /* Proxy an app.bsky.* request to the AppView, minting service-auth from the
@@ -48,7 +53,8 @@ static void mint_service_auth(metalbear_account_context *acct,
 static wf_status proxy_appview(metalbear_server *server,
                                const char *requester_did,
                                const wf_xrpc_request *req,
-                               wf_xrpc_response *resp, bool send_auth) {
+                               wf_xrpc_response *resp, const char *token_aud,
+                               const char *token_lxm) {
     if (!server->appview_url || !server->appview_url[0] ||
         !server->appview_did || !server->appview_did[0]) {
         wf_xrpc_response_set_error(resp, 501, "MethodNotImplemented",
@@ -70,9 +76,10 @@ static wf_status proxy_appview(metalbear_server *server,
         return WF_OK;
 
     char *service_token = NULL;
-    if (send_auth && requester_did && requester_did[0])
-        mint_service_auth(context_for_did(server, requester_did), audience,
-                          req->nsid, &service_token);
+    if (requester_did && requester_did[0])
+        mint_service_auth(context_for_did(server, requester_did),
+                          token_aud ? token_aud : audience,
+                          token_lxm ? token_lxm : req->nsid, &service_token);
 
     appview_proxy_reply reply;
     bool sent =
@@ -198,59 +205,148 @@ wf_status proxy_fallback(void *ctx, const wf_xrpc_request *req,
  * req->authed_subject contains the requester DID.
  */
 
-static wf_status appview_proxy(void *ctx, const wf_xrpc_request *req,
-                               wf_xrpc_response *resp, bool send_auth) {
-    metalbear_server *server = ctx;
-    const char *requester_did = req->authed_subject;
-    return proxy_appview(server, requester_did, req, resp, send_auth);
-}
-
-/* Public read endpoints — proxy without service-auth so the public
- * AppView (api.bsky.app) serves public content. A local AppView that
- * trusts the PDS can be configured later by re-enabling auth. */
-static wf_status appview_public(void *ctx, const wf_xrpc_request *req,
+/* Every registered read is signed as the requester, as the reference PDS does,
+ * so the AppView can answer with their viewer state. */
+static wf_status appview_signed(void *ctx, const wf_xrpc_request *req,
                                 wf_xrpc_response *resp) {
-    return appview_proxy(ctx, req, resp, false);
+    return proxy_appview(ctx, req->authed_subject, req, resp, NULL, NULL);
 }
 
-/* User-specific endpoints — send service-auth JWT so a trusted AppView
- * can return per-user data. The public AppView will reject these. */
-static wf_status appview_private(void *ctx, const wf_xrpc_request *req,
-                                 wf_xrpc_response *resp) {
-    return appview_proxy(ctx, req, resp, true);
+#define FEED_GENERATOR_COLLECTION "app.bsky.feed.generator"
+#define FEED_SKELETON_NSID "app.bsky.feed.getFeedSkeleton"
+
+/* The DID of the service behind a feed, read from its generator record on the
+ * AppView. NULL with the error already set on `resp`. */
+static char *feed_generator_did(metalbear_server *server,
+                                const wf_xrpc_request *req,
+                                wf_xrpc_response *resp) {
+    const cJSON *feed =
+        req->params ? cJSON_GetObjectItemCaseSensitive(req->params, "feed")
+                    : NULL;
+    const char *uri = cJSON_IsString(feed) ? feed->valuestring : "";
+    static const char separator[] = "/" FEED_GENERATOR_COLLECTION "/";
+    const char *repo = strncmp(uri, "at://", 5) == 0 ? uri + 5 : NULL;
+    const char *mid = repo ? strstr(repo, separator) : NULL;
+    const char *rkey = mid ? mid + sizeof(separator) - 1 : NULL;
+    if (!mid || mid == repo || !rkey[0] || strpbrk(rkey, "/?#")) {
+        wf_xrpc_response_set_error(resp, 400, "InvalidRequest",
+                                   "feed must be a feed generator URI");
+        return NULL;
+    }
+
+    char *repo_q = curl_easy_escape(NULL, repo, (int)(mid - repo));
+    char *rkey_q = curl_easy_escape(NULL, rkey, 0);
+    char url[2048];
+    int n = -1;
+    if (repo_q && rkey_q && server->appview_url && server->appview_url[0])
+        n = snprintf(url, sizeof(url),
+                     "%s/xrpc/com.atproto.repo.getRecord?repo=%s"
+                     "&collection=" FEED_GENERATOR_COLLECTION "&rkey=%s",
+                     server->appview_url, repo_q, rkey_q);
+    curl_free(repo_q);
+    curl_free(rkey_q);
+    if (n < 0 || (size_t)n >= sizeof(url)) {
+        wf_xrpc_response_set_error(resp, 400, "UnknownFeed",
+                                   "Could not resolve the feed");
+        return NULL;
+    }
+
+    /* An anonymous GET: nothing of the caller's request goes with it. */
+    const wf_xrpc_request lookup = {.method = "GET"};
+    appview_proxy_reply reply;
+    if (!appview_proxy_exchange(&lookup, url, NULL, resp, &reply)) return NULL;
+
+    char *did = NULL;
+    if (reply.status == 200 && reply.body.data) {
+        cJSON *record = cJSON_ParseWithLength(reply.body.data, reply.body.len);
+        const cJSON *value = cJSON_GetObjectItemCaseSensitive(record, "value");
+        const cJSON *id = cJSON_GetObjectItemCaseSensitive(value, "did");
+        if (cJSON_IsString(id) && strncmp(id->valuestring, "did:", 4) == 0)
+            did = strdup(id->valuestring);
+        cJSON_Delete(record);
+    }
+    long status = reply.status;
+    /* Keeps Retry-After with a throttled answer. */
+    if (status == 429 || status >= 500)
+        appview_proxy_forward_response_headers(resp, &reply.headers);
+    appview_proxy_reply_free(&reply);
+    if (did) return did;
+    /* Throttling and outages are not a bad feed. */
+    if (status == 429)
+        wf_xrpc_response_set_error(resp, 429, "RateLimitExceeded",
+                                   "The AppView is rate limiting requests");
+    else if (status >= 500)
+        wf_xrpc_response_set_error(resp, 502, "BadGateway",
+                                   "Upstream request failed");
+    else
+        wf_xrpc_response_set_error(resp, 400, "UnknownFeed",
+                                   "Could not resolve the feed");
+    return did;
 }
 
-/* Feed endpoints — public reads */
+/* Feed endpoints */
+/* getFeed is answered by the AppView, which passes the caller's token on to
+ * the feed generator. So the token is addressed to the generator and names
+ * getFeedSkeleton. As on the reference PDS, an OAuth grant is checked against
+ * the AppView's audience and the record is read from the configured AppView. */
 wf_status appview_get_feed(void *ctx, const wf_xrpc_request *req,
                            wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    metalbear_server *server = ctx;
+    wf_xrpc_request skeleton = *req;
+    skeleton.nsid = FEED_SKELETON_NSID;
+    if (!oauth_permits_proxy(server, req) ||
+        !oauth_permits_proxy(server, &skeleton)) {
+        wf_xrpc_response_set_error(resp, 403, "ScopeMissingError",
+                                   "Missing permission to call this service");
+        return WF_OK;
+    }
+    if (!server->appview_url || !server->appview_url[0] ||
+        !server->appview_did || !server->appview_did[0]) {
+        wf_xrpc_response_set_error(resp, 501, "MethodNotImplemented",
+                                   "No AppView configured");
+        return WF_OK;
+    }
+    /* A refused atproto-proxy destination is refused before anything is
+     * asked of the AppView. */
+    const char *audience = NULL;
+    char audience_buf[256];
+    char *upstream =
+        appview_resolve_upstream(server, req, resp, &audience, audience_buf);
+    if (!upstream) return WF_OK;
+    free(upstream);
+    char *feed_did = feed_generator_did(server, req, resp);
+    if (!feed_did) return WF_OK;
+    wf_status status = proxy_appview(server, req->authed_subject, req, resp,
+                                     feed_did, FEED_SKELETON_NSID);
+    free(feed_did);
+    return status;
 }
 wf_status appview_get_feed_skeleton(void *ctx, const wf_xrpc_request *req,
                                     wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_author_feed(void *ctx, const wf_xrpc_request *req,
                                   wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_actor_feeds(void *ctx, const wf_xrpc_request *req,
                                   wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_feed_generators(void *ctx, const wf_xrpc_request *req,
                                       wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_feed_generator(void *ctx, const wf_xrpc_request *req,
                                      wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_posts(void *ctx, const wf_xrpc_request *req,
                             wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
-/* Actor endpoints — public reads */
+/* Actor endpoints */
 wf_status appview_get_profile(void *ctx, const wf_xrpc_request *req,
                               wf_xrpc_response *resp) {
     metalbear_server *server = ctx;
@@ -299,87 +395,82 @@ wf_status appview_get_profile(void *ctx, const wf_xrpc_request *req,
         }
     }
 
-    // Fallback to public proxy for external profiles
-    return appview_public(ctx, req, resp);
+    // Anyone else's profile comes from the AppView
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_profiles(void *ctx, const wf_xrpc_request *req,
                                wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
-/* An actor's likes are gated on the viewer, so this needs the requester's
- * identity rather than an anonymous read. */
 wf_status appview_get_actor_likes(void *ctx, const wf_xrpc_request *req,
                                   wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
-/* The requester's own following feed — meaningless without their identity. */
 wf_status appview_get_timeline(void *ctx, const wf_xrpc_request *req,
                                wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
-/* Thread content is public; viewer state is a bonus the public AppView omits.
- */
 wf_status appview_get_post_thread(void *ctx, const wf_xrpc_request *req,
                                   wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
 /* Push registration is per-account state on the AppView. */
 wf_status appview_register_push(void *ctx, const wf_xrpc_request *req,
                                 wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
 wf_status appview_unregister_push(void *ctx, const wf_xrpc_request *req,
                                   wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_actor_statistics(void *ctx, const wf_xrpc_request *req,
                                        wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_actor_rankings(void *ctx, const wf_xrpc_request *req,
                                      wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
-/* Graph endpoints — public reads */
+/* Graph endpoints */
 wf_status appview_get_follows(void *ctx, const wf_xrpc_request *req,
                               wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_followers(void *ctx, const wf_xrpc_request *req,
                                 wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_blocks(void *ctx, const wf_xrpc_request *req,
                              wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_list(void *ctx, const wf_xrpc_request *req,
                            wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_lists(void *ctx, const wf_xrpc_request *req,
                             wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_list_items(void *ctx, const wf_xrpc_request *req,
                                  wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_starter_pack(void *ctx, const wf_xrpc_request *req,
                                    wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_starter_packs(void *ctx, const wf_xrpc_request *req,
                                     wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
-/* Notification endpoints — user-specific */
+/* Notification endpoints */
 wf_status appview_get_unread_notifications(void *ctx,
                                            const wf_xrpc_request *req,
                                            wf_xrpc_response *resp) {
@@ -390,53 +481,53 @@ wf_status appview_get_unread_notifications(void *ctx,
      * an unread badge would see a permanent, silent "0" regardless of actual
      * state, which is exactly the fabricated-success AGENTS.md forbids for a
      * stub, just without the honesty of an error. */
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_notifications(void *ctx, const wf_xrpc_request *req,
                                     wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
-/* Chat/Convo endpoints — user-specific */
+/* Chat/Convo endpoints */
 wf_status appview_get_convo(void *ctx, const wf_xrpc_request *req,
                             wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_convos(void *ctx, const wf_xrpc_request *req,
                              wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 /* The entry point current chat clients call for the conversation list. It is
  * registered explicitly (rather than left to proxy_fallback) so the normal
  * auth callback and per-route rate limiter apply to it. */
 wf_status appview_list_convos(void *ctx, const wf_xrpc_request *req,
                               wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_get_messages(void *ctx, const wf_xrpc_request *req,
                                wf_xrpc_response *resp) {
-    return appview_private(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
-/* Labeler endpoints — public reads */
+/* Labeler endpoints */
 wf_status appview_get_labeler_info(void *ctx, const wf_xrpc_request *req,
                                    wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 
-/* Unsafe/unspecced endpoints — public reads */
+/* Unsafe/unspecced endpoints */
 wf_status appview_unspecced_get_age_assurance_state(void *ctx,
                                                     const wf_xrpc_request *req,
                                                     wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_unspecced_get_age_assurance_config(void *ctx,
                                                      const wf_xrpc_request *req,
                                                      wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
 wf_status appview_unspecced_get_age_assurance(void *ctx,
                                               const wf_xrpc_request *req,
                                               wf_xrpc_response *resp) {
-    return appview_public(ctx, req, resp);
+    return appview_signed(ctx, req, resp);
 }
