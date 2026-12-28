@@ -4,27 +4,16 @@
 #endif
 /*
  * test_appview_route_classification.c — every registered app.bsky.* /
- * chat.bsky.* AppView-proxy route must forward the caller's identity as a
- * minted service-auth Authorization header when (and only when) it's
- * classified "private" in appview_routes.c, and every one of them must
- * actually proxy at all.
+ * chat.bsky.* AppView-proxy route must reach the AppView, and must carry the
+ * caller's identity as a minted service-auth Authorization header, as the
+ * reference PDS's do.
  *
- * test_proxy.c already proves the shared plumbing (appview_proxy /
- * proxy_appview) forwards X-Forwarded-For and, for one sample public route
- * plus the generic fallback, gets the Authorization behaviour right. It
- * does not check that each of the ~30 individually-registered routes was
- * wired to the *correct* classification. Each appview_get_* handler is a
- * one-line dispatch to either appview_public or appview_private (see
- * appview_routes.c) -- the actual risk is a route being wired to the wrong
- * one, e.g. a user-specific endpoint like getTimeline silently proxying
- * anonymously. app.bsky.notification.getUnreadCount did exactly the
- * adjacent wrong thing: instead of a misrouted proxy call it skipped
- * proxying entirely and returned a hardcoded {"count":0}, which is a
- * fabricated success no test caught. This test walks the full route table
- * (kept in sync with server.c's registrations and appview_routes.c's
- * classifications by hand -- there's no single source of truth to derive it
- * from) and asserts each one both reaches the mock AppView and carries -- or
- * doesn't carry -- auth as documented.
+ * test_proxy.c covers the shared plumbing and test_appview_reads.c the token's
+ * claims. This test walks the route table (kept in step with server.c's
+ * registrations by hand) so that no route is left unsigned, or answers without
+ * proxying at all: app.bsky.notification.getUnreadCount once returned a
+ * hardcoded {"count":0}. getFeed is not in the table: it needs a `feed`
+ * parameter and calls the AppView twice, and test_appview_reads.c covers it.
  *
  * Each route is sent and awaited one at a time (the client blocks until the
  * response comes back), and MetalBear's proxy call is itself synchronous: a
@@ -90,54 +79,48 @@ static int write_all(int fd, const void *data, size_t length) {
     return 1;
 }
 
-/* Route table: every NSID server.c registers against an appview_get_*
- * handler, whether it's a procedure (vs. query), and whether
- * appview_routes.c's dispatcher sends it through appview_private (auth
- * forwarded) or appview_public (no auth forwarded). Cross-checked against
- * both files by hand when this test was written; a route added to one
- * without a matching entry here won't be caught automatically, but every
- * entry here pins real, currently-shipping behaviour. */
+/* Route table: every NSID server.c registers against an appview_get_* handler
+ * (getFeed aside), and whether it's a procedure. A route added there without
+ * an entry here won't be caught. */
 typedef struct {
     const char *nsid;
     int is_procedure;
-    int expect_private;
 } route_case;
 
 static const route_case ROUTES[] = {
-    {"app.bsky.feed.getFeed", 0, 0},
-    {"app.bsky.feed.getFeedSkeleton", 0, 0},
-    {"app.bsky.feed.getAuthorFeed", 0, 0},
-    {"app.bsky.feed.getActorFeeds", 0, 0},
-    {"app.bsky.feed.getFeedGenerators", 0, 0},
-    {"app.bsky.feed.getFeedGenerator", 0, 0},
-    {"app.bsky.feed.getPosts", 0, 0},
-    {"app.bsky.actor.getProfile", 0, 0},
-    {"app.bsky.actor.getProfiles", 0, 0},
-    {"app.bsky.feed.getActorLikes", 0, 1},
-    {"app.bsky.feed.getTimeline", 0, 1},
-    {"app.bsky.feed.getPostThread", 0, 0},
-    {"app.bsky.notification.registerPush", 1, 1},
-    {"app.bsky.notification.unregisterPush", 1, 1},
-    {"app.bsky.actor.getActorStatistics", 0, 0},
-    {"app.bsky.actor.getActorRankings", 0, 0},
-    {"app.bsky.graph.getFollows", 0, 0},
-    {"app.bsky.graph.getFollowers", 0, 0},
-    {"app.bsky.graph.getBlocks", 0, 1},
-    {"app.bsky.graph.getList", 0, 0},
-    {"app.bsky.graph.getLists", 0, 0},
-    {"app.bsky.graph.getListItems", 0, 0},
-    {"app.bsky.graph.getStarterPack", 0, 0},
-    {"app.bsky.graph.getStarterPacks", 0, 0},
-    {"app.bsky.notification.getUnreadCount", 0, 1},
-    {"app.bsky.notification.listNotifications", 0, 1},
-    {"chat.bsky.convo.getConvo", 0, 1},
-    {"chat.bsky.convo.getConvos", 0, 1},
-    {"chat.bsky.convo.listConvos", 0, 1},
-    {"chat.bsky.convo.getMessages", 0, 1},
-    {"app.bsky.labeler.getServices", 0, 0},
-    {"app.bsky.unspecced.getAgeAssuranceState", 0, 0},
-    {"app.bsky.unspecced.getAgeAssuranceConfig", 0, 0},
-    {"app.bsky.unspecced.getAgeAssurance", 0, 0},
+    {"app.bsky.feed.getFeedSkeleton", 0},
+    {"app.bsky.feed.getAuthorFeed", 0},
+    {"app.bsky.feed.getActorFeeds", 0},
+    {"app.bsky.feed.getFeedGenerators", 0},
+    {"app.bsky.feed.getFeedGenerator", 0},
+    {"app.bsky.feed.getPosts", 0},
+    {"app.bsky.actor.getProfile", 0},
+    {"app.bsky.actor.getProfiles", 0},
+    {"app.bsky.feed.getActorLikes", 0},
+    {"app.bsky.feed.getTimeline", 0},
+    {"app.bsky.feed.getPostThread", 0},
+    {"app.bsky.notification.registerPush", 1},
+    {"app.bsky.notification.unregisterPush", 1},
+    {"app.bsky.actor.getActorStatistics", 0},
+    {"app.bsky.actor.getActorRankings", 0},
+    {"app.bsky.graph.getFollows", 0},
+    {"app.bsky.graph.getFollowers", 0},
+    {"app.bsky.graph.getBlocks", 0},
+    {"app.bsky.graph.getList", 0},
+    {"app.bsky.graph.getLists", 0},
+    {"app.bsky.graph.getListItems", 0},
+    {"app.bsky.graph.getStarterPack", 0},
+    {"app.bsky.graph.getStarterPacks", 0},
+    {"app.bsky.notification.getUnreadCount", 0},
+    {"app.bsky.notification.listNotifications", 0},
+    {"chat.bsky.convo.getConvo", 0},
+    {"chat.bsky.convo.getConvos", 0},
+    {"chat.bsky.convo.listConvos", 0},
+    {"chat.bsky.convo.getMessages", 0},
+    {"app.bsky.labeler.getServices", 0},
+    {"app.bsky.unspecced.getAgeAssuranceState", 0},
+    {"app.bsky.unspecced.getAgeAssuranceConfig", 0},
+    {"app.bsky.unspecced.getAgeAssurance", 0},
 };
 #define ROUTE_COUNT (sizeof(ROUTES) / sizeof(ROUTES[0]))
 
@@ -330,23 +313,11 @@ int main(void) {
 
                 int has_auth = strstr(mock.captured[before],
                                       "Authorization: Bearer ") != NULL;
-                if (rc->expect_private) {
-                    CHECK(has_auth);
-                    if (!has_auth)
-                        fprintf(stderr,
-                                "  %s: expected service-auth forwarded, got "
-                                "none\n",
-                                rc->nsid);
-                } else {
-                    CHECK(!has_auth);
-                    if (has_auth)
-                        fprintf(stderr,
-                                "  %s: expected NO auth forwarded (public "
-                                "route), but one was sent -- this leaks the "
-                                "requester's identity to a public AppView "
-                                "call\n",
-                                rc->nsid);
-                }
+                CHECK(has_auth);
+                if (!has_auth)
+                    fprintf(stderr,
+                            "  %s: expected service-auth forwarded, got none\n",
+                            rc->nsid);
             }
 
             free(access_token);
