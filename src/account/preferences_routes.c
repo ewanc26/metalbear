@@ -18,6 +18,7 @@
 #include "wolfram/server.h"
 
 #include <cJSON.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -184,19 +185,15 @@ wf_status get_actor_preferences(void *ctx, const wf_xrpc_request *request,
         }
     }
     char *prefs_json = NULL;
-    if (metalbear_account_store_prefs_get(acct->account, &prefs_json) !=
-            WF_OK ||
-        !prefs_json) {
-        cJSON *root = cJSON_CreateObject();
-        cJSON_AddItemToObject(root, "preferences", cJSON_CreateArray());
-        return set_json(response, root);
-    }
-    cJSON *root = cJSON_Parse(prefs_json);
+    cJSON *root = NULL;
+    if (metalbear_account_store_prefs_get(acct->account, &prefs_json) == WF_OK)
+        root = cJSON_Parse(prefs_json);
     free(prefs_json);
     if (!root) {
-        cJSON *empty = cJSON_CreateObject();
-        cJSON_AddItemToObject(empty, "preferences", cJSON_CreateArray());
-        return set_json(response, empty);
+        /* An empty list here would be saved back over the real one. */
+        wf_xrpc_response_set_error(response, 500, "InternalError",
+                                   "failed to read preferences");
+        return WF_OK;
     }
     if (!request_has_access_full(request, acct)) {
         /* hasAccessFull=false: drop the full-access-only pref from the
@@ -218,6 +215,10 @@ wf_status get_actor_preferences(void *ctx, const wf_xrpc_request *request,
     return set_json(response, root);
 }
 
+/* Held from reading the stored list to replacing it, so that a restricted
+ * write cannot put back what a full-access one has just changed. */
+static pthread_mutex_t prefs_write_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 /* A writer without full access replaces only the preferences it may see, so
  * the stored full-access-only ones are carried into its list. */
 static wf_status keep_hidden_prefs(metalbear_account_store *store,
@@ -227,6 +228,7 @@ static wf_status keep_hidden_prefs(metalbear_account_store *store,
     if (status != WF_OK) return status;
     cJSON *root = cJSON_Parse(json);
     free(json);
+    if (!root) return WF_ERR_INTERNAL;
     cJSON *stored = cJSON_GetObjectItemCaseSensitive(root, "preferences");
     cJSON *item = cJSON_IsArray(stored) ? stored->child : NULL;
     while (item && status == WF_OK) {
@@ -306,25 +308,33 @@ wf_status put_actor_preferences(void *ctx, const wf_xrpc_request *request,
             item = next;
         }
     }
-    if (!full_access && keep_hidden_prefs(acct->account, prefs) != WF_OK) {
-        cJSON_Delete(parsed);
-        wf_xrpc_response_set_error(response, 500, "InternalError",
-                                   "failed to read preferences");
-        return WF_OK;
-    }
-    char *body_copy = cJSON_PrintUnformatted(parsed);
+    /* Store only the array that was checked: a repeated or unknown key in the
+     * request must not travel with it. */
+    cJSON_DetachItemViaPointer(parsed, prefs);
     cJSON_Delete(parsed);
-    if (!body_copy) {
+    cJSON *root = cJSON_CreateObject();
+    if (!root || !cJSON_AddItemToObject(root, "preferences", prefs)) {
+        cJSON_Delete(root);
+        cJSON_Delete(prefs);
         wf_xrpc_response_set_error(response, 500, "InternalError",
                                    "allocation failed");
         return WF_OK;
     }
-    if (metalbear_account_store_prefs_put(acct->account, body_copy) != WF_OK) {
+
+    pthread_mutex_lock(&prefs_write_mutex);
+    wf_status status =
+        full_access ? WF_OK : keep_hidden_prefs(acct->account, prefs);
+    if (status == WF_OK) {
+        char *body_copy = cJSON_PrintUnformatted(root);
+        status = body_copy ? metalbear_account_store_prefs_put(acct->account,
+                                                               body_copy)
+                           : WF_ERR_ALLOC;
         free(body_copy);
+    }
+    pthread_mutex_unlock(&prefs_write_mutex);
+    cJSON_Delete(root);
+    if (status != WF_OK)
         wf_xrpc_response_set_error(response, 500, "InternalError",
                                    "failed to store preferences");
-        return WF_OK;
-    }
-    free(body_copy);
     return WF_OK;
 }

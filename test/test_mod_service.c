@@ -408,6 +408,22 @@ int main(void) {
     CHECK(!body_contains(&response, "feedViewPref"));
     wf_response_free(&response);
 
+    /* Only the array that was checked is stored. */
+    wf_xrpc_client_set_auth(client, app_token);
+    CHECK(
+        wf_xrpc_procedure(
+            client, "app.bsky.actor.putPreferences",
+            "{\"preferences\":[],\"preferences\":[{\"$type\":\"app.bsky."
+            "actor.defs.personalDetailsPref\",\"birthDate\":\"1999-09-09\"}]}",
+            &response) == WF_OK);
+    wf_response_free(&response);
+    wf_xrpc_client_set_auth(client, full_token);
+    CHECK(wf_xrpc_query(client, "app.bsky.actor.getPreferences", NULL,
+                        &response) == WF_OK);
+    CHECK(body_contains(&response, "2000-01-01"));
+    CHECK(!body_contains(&response, "1999-09-09"));
+    wf_response_free(&response);
+
     /* A full-access write still replaces everything. */
     CHECK(wf_xrpc_procedure(client, "app.bsky.actor.putPreferences",
                             "{\"preferences\":[]}", &response) == WF_OK);
