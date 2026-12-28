@@ -13,6 +13,7 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Fixed
 
+- New posts are no longer slipped into other people's author feeds or your likes while the AppView catches up, and always carry an author. ([#398](https://github.com/ewanc26/metalbear/issues/398))
 - OAuth apps can now use `getServiceAuth`, and see the account's email only with permission to. `blob:` and `rpc:` permissions are checked against the file type and the `atproto-proxy` destination. ([#386](https://github.com/ewanc26/metalbear/issues/386))
 
 - `metalbear-maintenance.sh` now works on macOS, which has no `flock` command, and no longer says another command holds the lock when the lock tool is missing. ([#394](https://github.com/ewanc26/metalbear/issues/394))
