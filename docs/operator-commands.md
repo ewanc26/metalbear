@@ -52,6 +52,19 @@ and its blocks are unchanged. This repairs a corrupted index after a crash or
 a direct block-store repair; it does **not** reconstruct a damaged MST from
 records. A head that fails verification is refused.
 
+A repository imported before [#414](https://github.com/ewanc26/metalbear/pull/414)
+may be missing records from `listRecords`; this command restores them. If the
+account has written nothing on this server since the import, its head still
+carries the previous server's signature and the command refuses it. Make any
+one write on the account (once it is activated), stop the server, then run the
+command.
+
+`listMissingBlobs` reads the same index, so a short one can hide blobs that
+still need copying. Releases without
+[#416](https://github.com/ewanc26/metalbear/pull/416) also deleted blobs that
+were copied after an import. While the previous server still holds the files:
+upgrade, run `rebuild-repo`, then upload everything `listMissingBlobs` reports.
+
 ### `rotate-keys <DID...>`
 
 Publishes each account's **existing** repo signing key as the `#atproto`
