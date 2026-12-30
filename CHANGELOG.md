@@ -13,7 +13,7 @@ into the next version's. Releases made before it existed are described only by t
 
 ### Fixed
 
-- Importing a repository no longer leaves some of its records out of `listRecords`: rebuilding the record index skipped any record whose tree entry had a subtree after it. Repositories imported before this keep the short index. ([#414](https://github.com/ewanc26/metalbear/pull/414))
+- Importing a repository no longer leaves some of its records out of `listRecords`: rebuilding the record index skipped any record whose tree entry had a subtree after it. To repair a repository imported before this, run `metalbear-admin rebuild-repo <DID>` (see [operator commands](docs/operator-commands.md#rebuild-repo-did)). ([#414](https://github.com/ewanc26/metalbear/pull/414))
 
 - `getProfile` reads `actor`, as the lexicon says, so without an AppView it now answers for local accounts by DID or handle. With one, it always asks the AppView. The non-standard `did` parameter is gone. ([#404](https://github.com/ewanc26/metalbear/issues/404))
 - Push registration for a notification service other than the AppView now goes to that service, with a token it will accept. It has to be an allowed destination. ([#405](https://github.com/ewanc26/metalbear/issues/405))
