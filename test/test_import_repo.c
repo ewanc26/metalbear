@@ -177,6 +177,21 @@ static void test_blob_order(metalbear_server *server, wf_xrpc_client *client,
                                 &response) == WF_OK);
         wf_response_free(&response);
         check_blob_survives(server, client, did, cid_str);
+
+        /* Keeping it must not mean keeping it for ever. */
+        snprintf(body, sizeof(body),
+                 "{\"repo\":\"%s\",\"collection\":\"com.example.file\","
+                 "\"rkey\":\"%s\"}",
+                 did, rkeys[i]);
+        CHECK(wf_xrpc_procedure(client, "com.atproto.repo.deleteRecord", body,
+                                &response) == WF_OK);
+        wf_response_free(&response);
+        metalbear_blob_sweep_summary swept;
+        CHECK(metalbear_blob_sweep_run(server, false, &swept) == WF_OK);
+        wf_xrpc_param gone[] = {{"did", did}, {"cid", cid_str}};
+        CHECK(wf_xrpc_query_params(client, "com.atproto.sync.getBlob", gone, 2,
+                                   &response) == WF_ERR_HTTP);
+        wf_response_free(&response);
         free(cid_str);
     }
 }
