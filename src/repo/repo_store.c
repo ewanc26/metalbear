@@ -483,35 +483,34 @@ static wf_status reindex_collect(metalbear_repo_store *s,
         }
     }
     for (size_t i = 0; i < node.count; i++) {
-        if (node.entries[i].subtree.len == 0) {
-            unsigned char *k = node.entries[i].key;
-            size_t kl = node.entries[i].key_len;
-            unsigned char *slash = memchr(k, '/', kl);
-            if (slash) {
-                size_t clen = (size_t)(slash - k);
-                size_t rlen = kl - clen - 1;
-                char *coll = malloc(clen + 1);
-                char *rk = malloc(rlen + 1);
-                if (coll && rk) {
-                    memcpy(coll, k, clen);
-                    coll[clen] = '\0';
-                    memcpy(rk, slash + 1, rlen);
-                    rk[rlen] = '\0';
-                    char *cidstr = wf_cid_to_string(&node.entries[i].value);
-                    if (cidstr) {
-                        char *js =
-                            decode_record_json(s, &node.entries[i].value);
-                        if (js) {
-                            index_upsert_record(s, coll, rk, cidstr, js);
-                            free(js);
-                        }
-                        free(cidstr);
+        /* An entry is a record, and may also have a subtree after it. */
+        unsigned char *k = node.entries[i].key;
+        size_t kl = node.entries[i].key_len;
+        unsigned char *slash = memchr(k, '/', kl);
+        if (slash) {
+            size_t clen = (size_t)(slash - k);
+            size_t rlen = kl - clen - 1;
+            char *coll = malloc(clen + 1);
+            char *rk = malloc(rlen + 1);
+            if (coll && rk) {
+                memcpy(coll, k, clen);
+                coll[clen] = '\0';
+                memcpy(rk, slash + 1, rlen);
+                rk[rlen] = '\0';
+                char *cidstr = wf_cid_to_string(&node.entries[i].value);
+                if (cidstr) {
+                    char *js = decode_record_json(s, &node.entries[i].value);
+                    if (js) {
+                        index_upsert_record(s, coll, rk, cidstr, js);
+                        free(js);
                     }
+                    free(cidstr);
                 }
-                free(coll);
-                free(rk);
             }
-        } else {
+            free(coll);
+            free(rk);
+        }
+        if (node.entries[i].subtree.len) {
             st = reindex_collect(s, &node.entries[i].subtree);
             if (st != WF_OK) {
                 wf_mst_node_free(&node);

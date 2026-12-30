@@ -1708,11 +1708,73 @@ static int run_commit_inversion(void) {
     return failures;
 }
 
+/*
+ * Rebuilding the record index (as importRepo does) has to find every record in
+ * the tree, including one whose tree entry also has a subtree after it.
+ */
+static int count_listed(metalbear_repo_store *store, const char *collection) {
+    int total = 0;
+    char cursor[600] = "";
+    for (;;) {
+        char *json = NULL;
+        if (metalbear_repo_store_list_records(store, collection,
+                                              cursor[0] ? cursor : NULL, false,
+                                              100, &json) != WF_OK)
+            return -1;
+        cJSON *root = cJSON_Parse(json);
+        free(json);
+        int n = cJSON_GetArraySize(cJSON_GetObjectItem(root, "records"));
+        total += n;
+        cJSON *next = cJSON_GetObjectItem(root, "cursor");
+        if (n && cJSON_IsString(next))
+            snprintf(cursor, sizeof(cursor), "%s", next->valuestring);
+        else
+            n = 0;
+        cJSON_Delete(root);
+        if (!n) return total;
+    }
+}
+
+static int run_reindex_keeps_all(void) {
+    int failures = 0;
+    char path[256];
+    temp_path(path, sizeof(path), "reindex");
+    metalbear_repo_store *store = NULL;
+    if (metalbear_repo_store_open(path, "did:plc:reindex", "re.example.com",
+                                  &store) != WF_OK ||
+        !store) {
+        WF_CHECK(0);
+        unlink(path);
+        return 1;
+    }
+    for (int i = 0; i < 300; i++) {
+        char rkey[32], record[96], *u = NULL, *c = NULL;
+        snprintf(rkey, sizeof(rkey), "rec%03d", i);
+        snprintf(record, sizeof(record),
+                 "{\"$type\":\"com.example.reindex\",\"n\":%d}", i);
+        WF_CHECK(metalbear_repo_store_create_record(
+                     store, "com.example.reindex", rkey, record, NULL, &u,
+                     &c) == WF_OK);
+        free(u);
+        free(c);
+    }
+    WF_CHECK(count_listed(store, "com.example.reindex") == 300);
+    WF_CHECK(metalbear_repo_store_reindex(store) == WF_OK);
+    int after = count_listed(store, "com.example.reindex");
+    if (after != 300)
+        fprintf(stderr, "  %d of 300 records listed after reindex\n", after);
+    WF_CHECK(after == 300);
+    metalbear_repo_store_free(store);
+    unlink(path);
+    return failures;
+}
+
 int main(void) {
     run_unit();
     run_batch_one_commit();
     run_commit_inversion();
     run_records_since_rev();
+    run_reindex_keeps_all();
     run_backlink_dedup();
     run_record_validation();
     run_blob_constraint_validation();
