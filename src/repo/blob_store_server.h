@@ -8,6 +8,8 @@
  * resolver-based single-store registrations embedders use directly are
  * declared in metalbear/repo/blob_store.h instead. */
 
+#include "metalbear/repo/blob_store.h"
+#include "metalbear/repo/repo_store.h"
 #include "wolfram/xrpc_server.h"
 
 #ifdef __cplusplus
@@ -16,6 +18,14 @@ extern "C" {
 
 wf_status upload_blob(void *ctx, const wf_xrpc_request *request,
                       wf_xrpc_response *response);
+
+/* Associate stored blobs with the records that already name them, for the
+ * cases the write path cannot see: a blob uploaded after its record, and
+ * records that arrive by import. `only_cid` limits it to one blob; NULL means
+ * every blob. */
+void metalbear_associate_existing_blobs(metalbear_repo_store *repo,
+                                        metalbear_blob_store *blobs,
+                                        const char *did, const char *only_cid);
 
 #ifdef __cplusplus
 }

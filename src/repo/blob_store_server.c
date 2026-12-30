@@ -302,6 +302,9 @@ wf_status upload_blob(void *ctx, const wf_xrpc_request *request,
         return WF_OK;
     }
     metalbear_metrics_inc(METALBEAR_METRIC_BLOBS_UPLOADED);
+    /* A record may already name this blob (a migration imports first). */
+    metalbear_associate_existing_blobs(acct->repo, acct->blobs, acct->did,
+                                       cid_str);
     cJSON *root = cJSON_CreateObject();
     cJSON *blob = cJSON_CreateObject();
     if (!root || !blob) {
