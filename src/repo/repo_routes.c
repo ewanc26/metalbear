@@ -1,3 +1,4 @@
+#include "blob_store_server.h"
 #include "record_checks.h"
 #include "repo_store_internal.h"
 #include "../server_internal.h"
@@ -146,6 +147,49 @@ static void track_written_blobs(metalbear_blob_store *blobs, const char *uri,
     blob_assoc_ctx c = {blobs, uri, rev};
     metalbear_blob_walk_refs(value, blob_associate_cb, &c);
     cJSON_Delete(value);
+}
+
+typedef struct existing_blob_ctx {
+    metalbear_blob_store *blobs;
+    const char *did;
+    const char *only_cid;
+    const char *uri;
+} existing_blob_ctx;
+
+static void existing_blob_cb(const char *cid, void *opaque) {
+    existing_blob_ctx *c = opaque;
+    if (c->only_cid && strcmp(cid, c->only_cid) != 0) return;
+    /* No revision: the one in effect after an import is an override that no
+     * stored block carries, so the sweep would later prune the reference.
+     * Deleting or replacing the record still removes it. */
+    (void)metalbear_blob_store_associate_at(c->blobs, cid, c->uri, NULL);
+}
+
+static wf_status existing_blob_visit(const char *collection, const char *rkey,
+                                     const char *value_json, void *opaque) {
+    existing_blob_ctx *c = opaque;
+    /* Cheap test first: most records do not name the blob being uploaded. */
+    if (c->only_cid && !strstr(value_json, c->only_cid)) return WF_OK;
+    cJSON *value = cJSON_Parse(value_json);
+    if (!value) return WF_OK;
+    size_t n = strlen(c->did) + strlen(collection) + strlen(rkey) + 8;
+    char *uri = malloc(n);
+    if (uri) {
+        snprintf(uri, n, "at://%s/%s/%s", c->did, collection, rkey);
+        c->uri = uri;
+        metalbear_blob_walk_refs(value, existing_blob_cb, c);
+        free(uri);
+    }
+    cJSON_Delete(value);
+    return WF_OK;
+}
+
+void metalbear_associate_existing_blobs(metalbear_repo_store *repo,
+                                        metalbear_blob_store *blobs,
+                                        const char *did, const char *only_cid) {
+    if (!repo || !blobs || !did) return;
+    existing_blob_ctx c = {blobs, did, only_cid, NULL};
+    (void)metalbear_repo_store_foreach_record(repo, existing_blob_visit, &c);
 }
 
 /* Best-effort: a write that succeeded has a revision, but an older embedded
@@ -1163,7 +1207,8 @@ static wf_status h_import_repo(void *ctx, const wf_xrpc_request *req,
         return WF_OK;
     }
 
-    metalbear_repo_store *s = resolve_repo(b, req, resp);
+    metalbear_blob_store *blobs = NULL;
+    metalbear_repo_store *s = resolve_repo_and_blobs(b, req, resp, &blobs);
     if (!s) return WF_OK;
     if (!req->body || req->body_len == 0) {
         wf_xrpc_response_set_error(resp, 400, "InvalidRequest",
@@ -1428,6 +1473,11 @@ static wf_status h_import_repo(void *ctx, const wf_xrpc_request *req,
     wf_xrpc_response_set_body(resp, js, strlen(js));
     free(js);
     st = WF_OK;
+
+    /* Outside the repo lock, which the record walk takes for itself. */
+    pthread_mutex_unlock(&s->mutex);
+    locked = false;
+    metalbear_associate_existing_blobs(s, blobs, s->did, NULL);
 
 cleanup:
     if (locked) pthread_mutex_unlock(&s->mutex);

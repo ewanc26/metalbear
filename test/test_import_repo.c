@@ -32,6 +32,8 @@
 #define _DARWIN_C_SOURCE
 #endif
 #include "metalbear/server.h"
+#include "metalbear/repo/blob_sweep.h"
+#include "wolfram/repo/cid.h"
 #include "wolfram/repo/car.h"
 #include "wolfram/repo/commit.h"
 #include "wolfram/xrpc.h"
@@ -93,6 +95,92 @@ static wf_status create_test_account(wf_xrpc_client *client,
     return *out_access_token ? WF_OK : WF_ERR_INVALID_ARG;
 }
 
+/* A blob a record names must survive the sweep whichever of the two arrived
+ * first. blob_temp_seconds is zero here, so anything still temporary goes. */
+static void check_blob_survives(metalbear_server *server,
+                                wf_xrpc_client *client, const char *did,
+                                const char *cid) {
+    metalbear_blob_sweep_summary summary;
+    CHECK(metalbear_blob_sweep_run(server, false, &summary) == WF_OK);
+    wf_response response = {0};
+    wf_xrpc_param params[] = {{"did", did}, {"cid", cid}};
+    CHECK(wf_xrpc_query_params(client, "com.atproto.sync.getBlob", params, 2,
+                               &response) == WF_OK);
+    CHECK(response.status == 200);
+    wf_response_free(&response);
+}
+
+static void test_blob_order(metalbear_server *server, wf_xrpc_client *client,
+                            const char *did) {
+    static const unsigned char after[] = "uploaded after its record";
+    static const unsigned char before[] = "uploaded before its import";
+    const unsigned char *blobs[] = {after, before};
+    const size_t lens[] = {sizeof(after), sizeof(before)};
+    const char *rkeys[] = {"blobafter", "blobbefore"};
+
+    for (int i = 0; i < 2; i++) {
+        wf_cid cid;
+        CHECK(wf_cid_of_bytes(blobs[i], lens[i], &cid) == WF_OK);
+        char *cid_str = wf_cid_to_string(&cid);
+        char body[768];
+        snprintf(body, sizeof(body),
+                 "{\"repo\":\"%s\",\"collection\":\"com.example.file\","
+                 "\"rkey\":\"%s\",\"record\":{\"$type\":\"com.example.file\","
+                 "\"file\":{\"$type\":\"blob\",\"ref\":{\"$link\":\"%s\"},"
+                 "\"mimeType\":\"text/plain\",\"size\":%zu}}}",
+                 did, rkeys[i], cid_str, lens[i]);
+        wf_response response = {0};
+        CHECK(wf_xrpc_procedure(client, "com.atproto.repo.createRecord", body,
+                                &response) == WF_OK);
+        wf_response_free(&response);
+
+        unsigned char *car = NULL;
+        size_t car_len = 0;
+        if (i == 1) {
+            /* Export with the record, delete it, upload, then import it
+             * back: the blob is already there when the record arrives. */
+            wf_xrpc_param params[] = {{"did", did}};
+            CHECK(wf_xrpc_query_params(client, "com.atproto.sync.getRepo",
+                                       params, 1, &response) == WF_OK);
+            car_len = response.body_len;
+            car = malloc(car_len);
+            CHECK(car != NULL);
+            if (car) memcpy(car, response.body, car_len);
+            wf_response_free(&response);
+            snprintf(body, sizeof(body),
+                     "{\"repo\":\"%s\",\"collection\":\"com.example.file\","
+                     "\"rkey\":\"%s\"}",
+                     did, rkeys[i]);
+            CHECK(wf_xrpc_procedure(client, "com.atproto.repo.deleteRecord",
+                                    body, &response) == WF_OK);
+            wf_response_free(&response);
+        }
+        CHECK(wf_xrpc_upload_blob(client, "com.atproto.repo.uploadBlob",
+                                  blobs[i], lens[i], "text/plain",
+                                  &response) == WF_OK);
+        wf_response_free(&response);
+        if (car) {
+            CHECK(wf_xrpc_upload_blob(client, "com.atproto.repo.importRepo",
+                                      car, car_len, "application/vnd.ipld.car",
+                                      &response) == WF_OK);
+            wf_response_free(&response);
+            free(car);
+        }
+        check_blob_survives(server, client, did, cid_str);
+
+        /* A later write must not make the reference look historical. */
+        snprintf(body, sizeof(body),
+                 "{\"repo\":\"%s\",\"collection\":\"com.example.note\","
+                 "\"rkey\":\"%s\",\"record\":{\"$type\":\"com.example.note\"}}",
+                 did, rkeys[i]);
+        CHECK(wf_xrpc_procedure(client, "com.atproto.repo.createRecord", body,
+                                &response) == WF_OK);
+        wf_response_free(&response);
+        check_blob_survives(server, client, did, cid_str);
+        free(cid_str);
+    }
+}
+
 int main(void) {
     printf("importRepo Tests\n");
     printf("================\n\n");
@@ -129,6 +217,8 @@ int main(void) {
             CHECK(create_test_account(client, &access_token, did,
                                       sizeof(did)) == WF_OK);
 
+            wf_xrpc_client_set_auth(client, access_token);
+            test_blob_order(server, client, did);
             wf_xrpc_client_set_auth(client, access_token);
             char create_record_body[256];
             snprintf(create_record_body, sizeof(create_record_body),
