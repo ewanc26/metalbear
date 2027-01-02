@@ -29,6 +29,10 @@ into the next version's. Releases made before it existed are described only by t
 - Saving preferences with an app password no longer erases the birth date it can't see. ([#402](https://github.com/ewanc26/metalbear/issues/402))
 - `com.atproto.admin.searchAccounts` honours `limit`. ([#403](https://github.com/ewanc26/metalbear/issues/403))
 
+### Security
+
+- The admin mobile app's `minimatch` dependency is updated to 11.0.25, which fixes a moderate advisory ([Dependabot alert #110](https://github.com/ewanc26/metalbear/security/dependabot/110)).
+
 ## [0.69.0] - 2026-12-26
 
 ### Changed
